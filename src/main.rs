@@ -1,0 +1,213 @@
+use clap::Parser;
+use rodio::{ChannelCount, Player, SampleRate, Source};
+use serde::Deserialize;
+use std::{error::Error, f64::consts::TAU, num::NonZero, path::PathBuf, time::Duration};
+
+const RATE: u32 = 48_000;
+/// Fade at each end, so the tone doesn't start or stop with a click.
+const FADE_SECS: f64 = 0.01;
+
+/// Play one or more pitches, each with its harmonic overtone series.
+#[derive(Parser, Deserialize, Default)]
+#[command(version)]
+#[serde(deny_unknown_fields)]
+struct Args {
+    /// TOML file using the long option names below as keys; command line options override it
+    #[arg(short, long)]
+    #[serde(skip)]
+    config: Option<PathBuf>,
+
+    /// Fundamental pitches in Hz, comma separated, all played at once [default: 440]
+    #[arg(short, long, value_delimiter = ',')]
+    pitches: Option<Vec<f64>>,
+
+    /// Number of overtones above each fundamental [default: 8]
+    #[arg(short, long)]
+    overtones: Option<u32>,
+
+    /// Peak volume, 0.0 to 1.0 [default: 0.3]
+    #[arg(short, long)]
+    volume: Option<f64>,
+
+    /// Length in seconds [default: 2]
+    #[arg(short, long)]
+    duration: Option<f64>,
+
+    /// How fast overtones fade: harmonic n has amplitude 1/n^rolloff, 0 = all equal [default: 1]
+    #[arg(short, long)]
+    rolloff: Option<f64>,
+}
+
+struct Tone {
+    /// (frequency in Hz, amplitude)
+    partials: Vec<(f64, f64)>,
+    position: u64,
+    length: u64,
+}
+
+impl Tone {
+    fn new(args: Args, file: Args) -> Result<Self, String> {
+        let pitches = args.pitches.or(file.pitches).unwrap_or(vec![440.0]);
+        let overtones = args.overtones.or(file.overtones).unwrap_or(8);
+        let volume = args.volume.or(file.volume).unwrap_or(0.3);
+        let duration = args.duration.or(file.duration).unwrap_or(2.0);
+        let rolloff = args.rolloff.or(file.rolloff).unwrap_or(1.0);
+
+        let nyquist = f64::from(RATE) / 2.0;
+        if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= 1.0 && hz < nyquist) {
+            return Err(format!(
+                "pitches must be one or more values from 1 to below {nyquist} Hz"
+            ));
+        }
+        if !(0.0..=1.0).contains(&volume) {
+            return Err("volume must be between 0.0 and 1.0".into());
+        }
+        if !(duration.is_finite() && duration > 0.0) {
+            return Err("duration must be greater than 0".into());
+        }
+        if !(rolloff.is_finite() && rolloff >= 0.0) {
+            return Err("rolloff must be 0 or greater".into());
+        }
+
+        // Harmonics at or above Nyquist are inaudible and would alias to wrong pitches.
+        let mut partials: Vec<_> = pitches
+            .iter()
+            .flat_map(|&hz| {
+                (0..=overtones)
+                    .map(|overtone| f64::from(overtone) + 1.0)
+                    .map(move |n| (hz * n, n.powf(-rolloff)))
+                    .take_while(|&(hz, _)| hz < nyquist)
+            })
+            .collect();
+        // Scale so the sum of all partials can never exceed `volume` and clip.
+        let total: f64 = partials.iter().map(|&(_, amplitude)| amplitude).sum();
+        for (_, amplitude) in &mut partials {
+            *amplitude *= volume / total;
+        }
+
+        Ok(Self {
+            partials,
+            position: 0,
+            length: (duration * f64::from(RATE)).ceil() as u64,
+        })
+    }
+}
+
+impl Iterator for Tone {
+    type Item = rodio::Sample;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.position >= self.length {
+            return None;
+        }
+        let secs = self.position as f64 / f64::from(RATE);
+        let remaining = (self.length - self.position) as f64 / f64::from(RATE);
+        let fade = (secs.min(remaining) / FADE_SECS).min(1.0);
+        self.position += 1;
+
+        let sum: f64 = self
+            .partials
+            .iter()
+            .map(|&(hz, amplitude)| amplitude * (TAU * hz * secs).sin())
+            .sum();
+        Some((sum * fade) as rodio::Sample)
+    }
+}
+
+impl Source for Tone {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> ChannelCount {
+        NonZero::<u16>::MIN
+    }
+    fn sample_rate(&self) -> SampleRate {
+        NonZero::new(RATE).unwrap()
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let args = Args::parse();
+    let file = match &args.config {
+        Some(path) => {
+            let text = std::fs::read_to_string(path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
+        }
+        None => Args::default(),
+    };
+    let tone = Tone::new(args, file)?;
+
+    let mut sink = rodio::DeviceSinkBuilder::open_default_sink()?;
+    sink.log_on_drop(false);
+    let player = Player::connect_new(sink.mixer());
+    player.append(tone);
+    player.sleep_until_end();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone(cli: &str, file: &str) -> Result<Tone, String> {
+        let args = Args::parse_from(format!("tmbr {cli}").split_whitespace());
+        Tone::new(args, toml::from_str(file).unwrap())
+    }
+
+    #[test]
+    fn builds_decreasing_harmonic_series() {
+        let partials = tone("-p 440 -o 2 -v 1", "").unwrap().partials;
+        let hz: Vec<_> = partials.iter().map(|p| p.0).collect();
+        assert_eq!(hz, [440.0, 880.0, 1320.0]);
+        assert!((partials[0].1 / partials[1].1 - 2.0).abs() < 1e-9);
+        assert!((partials[0].1 / partials[2].1 - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cli_overrides_file() {
+        let file = "pitches = [220, 330]\novertones = 5\nrolloff = 0";
+        let partials = tone("-o 1", file).unwrap().partials;
+        assert_eq!(partials.len(), 4);
+        assert_eq!(partials[0].1, partials[1].1);
+    }
+
+    #[test]
+    fn stays_within_volume_and_duration() {
+        let samples: Vec<_> = tone("-p 220,277,330 -v 0.5 -d 0.5", "").unwrap().collect();
+        assert_eq!(samples.len(), RATE as usize / 2);
+        assert!(samples.iter().all(|s| s.abs() <= 0.5));
+        assert!(samples.iter().any(|s| s.abs() > 0.1));
+    }
+
+    #[test]
+    fn drops_harmonics_above_nyquist() {
+        assert_eq!(tone("-p 10000 -o 8", "").unwrap().partials.len(), 2);
+    }
+
+    #[test]
+    fn rejects_bad_values() {
+        for cli in [
+            "-p 0",
+            "-p NaN",
+            "-p 30000",
+            "-v 1.5",
+            "-d 0",
+            "-d inf",
+            "--rolloff=-1",
+        ] {
+            assert!(tone(cli, "").is_err(), "{cli}");
+        }
+        assert!(tone("", "pitches = []").is_err());
+    }
+}
