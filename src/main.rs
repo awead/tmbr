@@ -1,4 +1,4 @@
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use rodio::{ChannelCount, Player, SampleRate, Source};
 use serde::Deserialize;
 use std::{error::Error, f64::consts::TAU, num::NonZero, path::PathBuf, time::Duration};
@@ -6,6 +6,27 @@ use std::{error::Error, f64::consts::TAU, num::NonZero, path::PathBuf, time::Dur
 const RATE: u32 = 48_000;
 /// Fade at each end, so the tone doesn't start or stop with a click.
 const FADE_SECS: f64 = 0.01;
+
+#[derive(Clone, Copy, ValueEnum, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Harmonics {
+    All,
+    Odd,
+    Even,
+}
+
+impl Harmonics {
+    /// Harmonic number of the given overtone, where 0 is the fundamental.
+    fn number(self, overtone: u32) -> f64 {
+        let k = f64::from(overtone);
+        match self {
+            Self::All => k + 1.0,
+            Self::Odd => 2.0 * k + 1.0,
+            // The fundamental is kept, or the tone would just sound an octave higher.
+            Self::Even => (2.0 * k).max(1.0),
+        }
+    }
+}
 
 /// Play one or more pitches, each with its harmonic overtone series.
 #[derive(Parser, Deserialize, Default)]
@@ -36,6 +57,10 @@ struct Args {
     /// How fast overtones fade: harmonic n has amplitude 1/n^rolloff, 0 = all equal [default: 1]
     #[arg(short, long)]
     rolloff: Option<f64>,
+
+    /// Which harmonics the overtones use; the fundamental always plays [default: all]
+    #[arg(long)]
+    harmonics: Option<Harmonics>,
 }
 
 struct Tone {
@@ -52,6 +77,7 @@ impl Tone {
         let volume = args.volume.or(file.volume).unwrap_or(0.3);
         let duration = args.duration.or(file.duration).unwrap_or(2.0);
         let rolloff = args.rolloff.or(file.rolloff).unwrap_or(1.0);
+        let harmonics = args.harmonics.or(file.harmonics).unwrap_or(Harmonics::All);
 
         let nyquist = f64::from(RATE) / 2.0;
         if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= 1.0 && hz < nyquist) {
@@ -74,7 +100,7 @@ impl Tone {
             .iter()
             .flat_map(|&hz| {
                 (0..=overtones)
-                    .map(|overtone| f64::from(overtone) + 1.0)
+                    .map(move |overtone| harmonics.number(overtone))
                     .map(move |n| (hz * n, n.powf(-rolloff)))
                     .take_while(|&(hz, _)| hz < nyquist)
             })
@@ -172,6 +198,18 @@ mod tests {
         assert_eq!(hz, [440.0, 880.0, 1320.0]);
         assert!((partials[0].1 / partials[1].1 - 2.0).abs() < 1e-9);
         assert!((partials[0].1 / partials[2].1 - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn selects_odd_or_even_harmonics() {
+        let hz = |cli, file| -> Vec<f64> {
+            let partials = tone(cli, file).unwrap().partials;
+            partials.iter().map(|p| p.0).collect()
+        };
+        let odd = "harmonics = \"odd\"";
+        assert_eq!(hz("-p 100 -o 3", odd), [100.0, 300.0, 500.0, 700.0]);
+        let even = hz("-p 100 -o 3 --harmonics even", odd);
+        assert_eq!(even, [100.0, 200.0, 400.0, 600.0]);
     }
 
     #[test]
