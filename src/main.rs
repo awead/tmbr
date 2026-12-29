@@ -1,5 +1,6 @@
 mod additive;
 mod fm;
+mod subtractive;
 
 use additive::{Harmonics, Partial, Series};
 use clap::Parser;
@@ -10,6 +11,7 @@ use std::{
     error::Error, f64::consts::TAU, num::NonZero, path::PathBuf, sync::mpsc::Receiver,
     time::Duration,
 };
+use subtractive::Filter;
 
 /// Lowest pitch: about the limit of hearing, and keeps the partial count playable in real time.
 const MIN_HZ: f64 = 20.0;
@@ -100,6 +102,25 @@ struct Args {
     /// [default: 0]
     #[arg(long)]
     fm_decay: Option<f64>,
+
+    /// Low-pass filter for the whole sound: frequencies above this many Hz are increasingly
+    /// removed. 0 = no filter [default: 0]
+    #[arg(long)]
+    cutoff: Option<f64>,
+
+    /// How strongly the filter boosts frequencies near the cutoff: 0.7 = no boost, 5 = nasal,
+    /// 20 = whistling. Needs cutoff [default: 0.7]
+    #[arg(long)]
+    resonance: Option<f64>,
+
+    /// Glide the filter from cutoff to this many Hz, down or up, then hold it there. Needs cutoff
+    /// [default: no glide]
+    #[arg(long)]
+    cutoff_end: Option<f64>,
+
+    /// Seconds the filter takes to glide to cutoff-end [default: the whole duration]
+    #[arg(long)]
+    cutoff_time: Option<f64>,
 }
 
 impl Args {
@@ -152,6 +173,10 @@ impl Args {
             fm_ratio: self.fm_ratio.or(file.fm_ratio),
             fm_depth: self.fm_depth.or(file.fm_depth),
             fm_decay: self.fm_decay.or(file.fm_decay),
+            cutoff: self.cutoff.or(file.cutoff),
+            resonance: self.resonance.or(file.resonance),
+            cutoff_end: self.cutoff_end.or(file.cutoff_end),
+            cutoff_time: self.cutoff_time.or(file.cutoff_time),
         })
     }
 }
@@ -172,6 +197,8 @@ struct Tone {
     partials: Vec<Partial>,
     /// The FM modulator of each partial, in the same order.
     modulators: Vec<Modulator>,
+    /// The filter that the sum of the partials goes through, if any.
+    filter: Option<Filter>,
     /// Index of the next sample.
     position: u64,
     /// Total number of samples.
@@ -190,7 +217,8 @@ impl Tone {
     /// `rate` should be the device's own, because rodio's rate conversion distorts high partials.
     ///
     /// Partials at or above [`max_hz`] are dropped. Amplitudes are then scaled to add up to the
-    /// volume, so the mix can never clip. FM only shifts phases, so it doesn't change that.
+    /// volume, so the mix can never clip. FM only shifts phases, so it doesn't change that, and the filter
+    /// keeps to the volume itself.
     ///
     /// # Errors
     ///
@@ -200,9 +228,10 @@ impl Tone {
         let args = args.merge(file)?;
         let series = Series::new(&args)?;
         let fm = Fm::new(&args)?;
-        let pitches = args.pitches.unwrap_or(vec![440.0]);
         let volume = args.volume.unwrap_or(0.3);
         let duration = args.duration.unwrap_or(2.0);
+        let filter = Filter::new(&args, volume, duration, rate)?;
+        let pitches = args.pitches.unwrap_or(vec![440.0]);
         let attack = args.attack.unwrap_or(0.0);
         let release = args.release.unwrap_or(0.0);
 
@@ -247,6 +276,7 @@ impl Tone {
         Ok(Self {
             partials,
             modulators,
+            filter,
             position: 0,
             length: (duration * f64::from(rate.get())).ceil() as u64,
             attack,
@@ -273,7 +303,9 @@ impl Tone {
 impl Iterator for Tone {
     type Item = rodio::Sample;
 
-    /// Returns the next sample, the sum of all partials at this moment, or `None` at the end.
+    /// Returns the next sample, the filtered sum of all partials, or `None` at the end.
+    ///
+    /// The envelope comes after the filter, whose ringing would otherwise end in a click.
     fn next(&mut self) -> Option<Self::Item> {
         if self.position >= self.length {
             return None;
@@ -291,7 +323,11 @@ impl Iterator for Tone {
                 amplitude * (-decay_rate * secs).exp() * phase.sin()
             })
             .sum();
-        Some((sum * envelope) as rodio::Sample)
+        let wave = match &mut self.filter {
+            Some(filter) => filter.apply(sum, secs),
+            None => sum,
+        };
+        Some((wave * envelope) as rodio::Sample)
     }
 }
 
@@ -384,14 +420,16 @@ mod tests {
             .fold(0.0, |max, &s| max.max(f64::from(s).abs()))
     }
 
-    /// Returns the amplitude of the sine wave at `hz` in one second of samples.
+    /// Returns the amplitude of the sine wave at `hz` in one second of samples, whatever its phase.
     fn level(samples: &[f64], hz: f64) -> f64 {
         let rate = samples.len() as f64;
-        let wave = samples.iter().enumerate();
-        2.0 * wave
-            .map(|(i, s)| s * (TAU * hz * i as f64 / rate).sin())
-            .sum::<f64>()
-            / rate
+        let (mut x, mut y) = (0.0, 0.0);
+        for (i, s) in samples.iter().enumerate() {
+            let (sin, cos) = (TAU * hz * i as f64 / rate).sin_cos();
+            x += s * sin;
+            y += s * cos;
+        }
+        2.0 * x.hypot(y) / rate
     }
 
     /// Builds a tone from command line options and the text of a config file.
@@ -659,7 +697,7 @@ mod tests {
             assert_eq!(at(hz).sample_rate().get(), hz);
             let samples: Vec<_> = at(hz).map(f64::from).collect();
             assert_eq!(samples.len(), hz as usize);
-            assert!(level(&samples, 7500.0) > 0.1 && level(&samples, 7600.0).abs() < 0.001);
+            assert!(level(&samples, 7500.0) > 0.1 && level(&samples, 7600.0) < 0.001);
         }
     }
 
@@ -703,9 +741,9 @@ mod tests {
 
         let samples: Vec<_> = make().map(f64::from).collect();
         let second = RATE as usize;
-        assert!(level(&samples[..second], 2000.0).abs() > 0.05);
+        assert!(level(&samples[..second], 2000.0) > 0.05);
         let end = &samples[second..2 * second];
-        assert!(level(end, 1000.0) > 0.99 && level(end, 2000.0).abs() < 0.001);
+        assert!(level(end, 1000.0) > 0.99 && level(end, 2000.0) < 0.001);
     }
 
     /// Sidebands at 25000 and 30000 Hz would alias to 23000 and 18000 Hz.
@@ -714,8 +752,82 @@ mod tests {
         let tone = tone("-p 5000 -o 0 -v 1 -d 1 --fm-depth 50", "").unwrap();
         let samples: Vec<_> = tone.map(f64::from).collect();
         assert!(level(&samples, 10_000.0) > 0.3);
-        assert!(level(&samples, 23_000.0).abs() < 0.001);
-        assert!(level(&samples, 18_000.0).abs() < 0.001);
+        assert!(level(&samples, 23_000.0) < 0.001);
+        assert!(level(&samples, 18_000.0) < 0.001);
+    }
+
+    /// Returns one second of a sound, starting after 1 second so that the filter has settled.
+    fn settled(cli: &str) -> Vec<f64> {
+        let samples = tone(&format!("{cli} -d 2.1"), "cutoff = 2000").unwrap();
+        let second = RATE as usize;
+        samples.map(f64::from).skip(second).take(second).collect()
+    }
+
+    /// The filter multiplies the level at the cutoff by the resonance, and an octave above it with
+    /// a resonance of 1 by about 1 / sqrt(3^2 + 2^2). The command line overrides the file.
+    #[test]
+    fn cutoff_removes_high_partials() {
+        let samples = settled("-p 1000 -v 1 -l 1,1,0,1 --resonance 1");
+        for (hz, gain) in [(1000.0, 1.109), (2000.0, 1.0), (4000.0, 0.267)] {
+            let expected = gain / 3.0;
+            assert!((level(&samples, hz) - expected).abs() < 0.002, "{hz}");
+        }
+        let samples = settled("-p 1000 -v 1 -o 0 --cutoff 1000 --resonance 0.5");
+        assert!((level(&samples, 1000.0) - 0.5).abs() < 0.001);
+    }
+
+    /// A cutoff of 0 turns off the filter and the glide that the file asks for.
+    #[test]
+    fn cutoff_of_zero_overrides_the_file() {
+        let file = "cutoff = 500\ncutoff-end = 300";
+        assert!(tone("", file).unwrap().filter.is_some());
+        assert!(tone("--cutoff 0", file).unwrap().filter.is_none());
+    }
+
+    /// The sideband at 3000 Hz has the level J2(1) = 0.115 before the filter.
+    #[test]
+    fn cutoff_removes_fm_sidebands() {
+        let samples = settled("-p 1000 -v 1 -o 0 --fm-depth 1 --cutoff 1000");
+        let sideband = level(&samples, 3000.0);
+        assert!(sideband > 0.005 && sideband < 0.02);
+    }
+
+    /// With a resonance of 0.5, a sine at x times the cutoff has the level 1 / (1 + x^2).
+    ///
+    /// Gliding 4 octaves, the cutoff passes the sine's 1000 Hz half way. It holds after the glide,
+    /// and without a time it takes the whole duration.
+    #[test]
+    fn cutoff_glides_and_then_holds() {
+        let file = "cutoff = 4000\ncutoff-end = 250\nresonance = 0.5";
+        for (cli, times) in [
+            ("-d 3 --cutoff-time 2", [0.05, 1.0, 2.0, 2.9]),
+            ("-d 1", [0.02, 0.49, 0.97, 0.97]),
+            (
+                "-d 3 --cutoff-time 2 --cutoff 250 --cutoff-end 4000",
+                [2.9, 1.0, 0.02, 0.02],
+            ),
+        ] {
+            let cli = format!("-p 1000 -o 0 -v 1 {cli}");
+            let samples: Vec<_> = tone(&cli, file).unwrap().collect();
+            for (secs, expected) in times.into_iter().zip([0.94, 0.5, 0.06, 0.06]) {
+                let peak = peak(&samples, secs);
+                assert!((peak - expected).abs() < 0.03, "{cli} at {secs}: {peak}");
+            }
+        }
+    }
+
+    /// Without the limit, a sine at the cutoff would be 20 times too loud.
+    #[test]
+    fn resonance_stays_within_the_volume() {
+        for volume in [0.0, 0.5] {
+            let cli = format!("-p 1000 -o 0 -v {volume} --cutoff 1000 --resonance 20 -d 2");
+            let samples: Vec<_> = tone(&cli, "").unwrap().map(f64::from).collect();
+            assert!(samples.iter().all(|s| s.abs() <= volume + 1e-6));
+            assert!(
+                (level(&samples[RATE as usize / 2..][..RATE as usize], 1000.0) - volume).abs()
+                    < 0.001
+            );
+        }
     }
 
     /// Covers values outside the range of each option, infinity, NaN and an empty list.
@@ -744,6 +856,16 @@ mod tests {
             "--fm-depth=-1",
             "--fm-decay inf",
             "--fm-decay=-1",
+            "--cutoff 19",
+            "--cutoff 24000",
+            "--cutoff NaN",
+            "--resonance 0",
+            "--resonance inf",
+            "--cutoff-end 19",
+            "--cutoff-end 24000",
+            "--cutoff 500 --cutoff-end 0",
+            "--cutoff-time 0",
+            "--cutoff-time inf",
         ] {
             assert!(tone(cli, "").is_err(), "{cli}");
         }

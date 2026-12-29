@@ -19,6 +19,10 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`fm-ratio`](#fm-ratio) | | 1 | Which overtones FM adds |
 | [`fm-depth`](#fm-depth) | | 0 | How strong the FM is |
 | [`fm-decay`](#fm-decay) | | 0 | How the FM fades away |
+| [`cutoff`](#cutoff) | | 0 | Filters out high frequencies |
+| [`resonance`](#resonance) | | 0.7 | How much the filter boosts its cutoff |
+| [`cutoff-end`](#cutoff-end) | | | Where the filter glides to |
+| [`cutoff-time`](#cutoff-time) | | `duration` | How long the glide takes |
 | [`config`](#config-file) | `-c` | | Config file to read (command line only) |
 
 A few terms:
@@ -227,6 +231,72 @@ Any value of 0 or more works, and it can be combined with every other setting. I
 - Most of the change comes early: the depth halves every tenth of this time.
 - It changes only the brightness. [`decay`](#decay) fades the loudness, and with `-o 0` it does not make the sound mellower, so ringing sounds usually need both.
 - Without `decay`, the sound settles into the plain partials and holds there. With `-o 0` that is a pure sine.
+
+## cutoff
+
+Subtractive synthesis starts with a rich sound and takes frequencies away. This puts the whole sound, with all its pitches, overtones and FM, through a low-pass filter, which keeps what is below the cutoff and increasingly removes what is above it. 0 means no filter.
+
+    tmbr -p 110 -o 60 --cutoff 2000                 # slightly softened
+    tmbr -p 110 -o 60 --cutoff 400                  # dark and muffled
+    tmbr -p 220 -o 0 --fm-depth 5 --cutoff 1000     # FM without its harsh top
+
+How much is left at each frequency, with the default [`resonance`](#resonance):
+
+| Half the cutoff | The cutoff | Twice the cutoff | 4 times the cutoff |
+|---|---|---|---|
+| 97% | 70% | 24% | 6% |
+
+The value is in Hz: 0, or from 20 to below the same upper limit as [`pitches`](#pitches). It can be combined with every other setting.
+
+- The filter can only remove what is there, so give it plenty of overtones or FM. With few overtones it does little.
+- It stays at the same frequency whatever the pitch, so high notes lose more overtones than low ones.
+- It also stays the same for the whole sound unless you set [`cutoff-end`](#cutoff-end).
+- Avoid cutoffs far below the pitch: the filter then removes nearly everything, and the sound is very quiet.
+- Filtered sounds are quieter, since part of the sound is gone. Raise [`volume`](#volume) to make up for it.
+
+## resonance
+
+How strongly the filter boosts frequencies near the [`cutoff`](#cutoff). A partial right at the cutoff has its level multiplied by this value. It does nothing until `cutoff` is above 0.
+
+| Resonance | Character |
+|---|---|
+| 0.5 | Gentle and dull |
+| 0.7 | Even, no boost |
+| 2 to 5 | Nasal, the classic synthesizer sound |
+| 10 to 20 | One overtone whistles above the rest |
+
+    tmbr -p 110 -o 60 --cutoff 800 --resonance 0.7
+    tmbr -p 110 -o 60 --cutoff 800 --resonance 5
+    tmbr -p 110 -o 60 --cutoff 880 --resonance 20   # harmonic 8 whistles
+
+Any value above 0 works, and it can be combined with every other setting.
+
+- The boost is strongest when the cutoff is a harmonic of the pitch, such as 880 Hz for a pitch of 110 Hz.
+- The boost never takes the sound above [`volume`](#volume). If it would, the whole sound is turned down to fit and stays down. That happens in the first moments, or during a glide to [`cutoff-end`](#cutoff-end) as the filter reaches a loud overtone.
+- Avoid values above about 20. The filter then rings like a bell at the cutoff, so the start of the sound is slightly distorted while it is turned down, and the rest of the sound is drowned out.
+
+## cutoff-end
+
+Glides the filter from [`cutoff`](#cutoff) to this frequency in Hz, then holds it there. Going down, the sound closes and darkens: the classic synthesizer "wow". Going up, it opens and brightens. Without this setting the filter stays still. It does nothing until `cutoff` is above 0.
+
+    tmbr -p 110 -o 60 --cutoff 4000 --cutoff-end 200 --resonance 4     # closes
+    tmbr -p 110 -o 60 --cutoff 200 --cutoff-end 4000 --resonance 4     # opens
+
+Accepts the same values as `cutoff` apart from 0, and can be combined with every other setting.
+
+- The glide covers equal musical intervals in equal times: from 4000 to 250 Hz is 4 octaves, so half way through it is at 1000 Hz.
+- [`resonance`](#resonance) makes the movement much easier to hear, as it picks out one overtone after another.
+- Avoid ending far below the pitch unless you want the sound to fade away, because the filter then removes nearly everything.
+- Avoid starting a glide with a high resonance on a loud overtone, or on the pitch itself, during a long [`attack`](#attack). The boost there turns the whole sound down before you can hear it, so the rest is much too quiet. Start the glide elsewhere, or lower the resonance.
+
+## cutoff-time
+
+Seconds the filter takes to glide to [`cutoff-end`](#cutoff-end). Without this setting the glide lasts the whole [`duration`](#duration). It does nothing without a `cutoff-end`.
+
+    tmbr -p 55 -o 100 --cutoff 3000 --cutoff-end 150 --cutoff-time 0.3 --resonance 4 -d 1     # quick bite
+    tmbr -p 55 -o 100 --cutoff 3000 --cutoff-end 150 --cutoff-time 4 --resonance 4 -d 5       # slow sweep
+
+Any value above 0 works, and it can be combined with every other setting. If it is longer than the duration, the sound stops before the glide ends. Avoid values under about 0.02 seconds: the glide is then over before you can hear it.
 
 ## Config file
 
