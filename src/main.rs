@@ -15,6 +15,9 @@ const FADE_SECS: f64 = 0.01;
 /// Wait before exiting: rodio reports the end when the last buffer is handed over, not played.
 const DRAIN: Duration = Duration::from_millis(200);
 
+/// Which harmonics the overtones are taken from: every one, or only the odd or even ones.
+///
+/// The variants have no documentation of their own because clap would print it in `--help`.
 #[derive(Clone, Copy, ValueEnum, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Harmonics {
@@ -24,13 +27,15 @@ enum Harmonics {
 }
 
 impl Harmonics {
-    /// Harmonic number of the given overtone, where 0 is the fundamental.
+    /// Returns the harmonic number of the given overtone, where overtone 0 is the fundamental.
+    ///
+    /// `Even` keeps the fundamental as harmonic 1. Without it, the tone would just sound an octave
+    /// higher.
     fn number(self, overtone: u64) -> f64 {
         let k = overtone as f64;
         match self {
             Self::All => k + 1.0,
             Self::Odd => 2.0 * k + 1.0,
-            // The fundamental is kept, or the tone would just sound an octave higher.
             Self::Even => (2.0 * k).max(1.0),
         }
     }
@@ -103,21 +108,18 @@ struct Args {
     release: Option<f64>,
 }
 
-struct Tone {
-    /// (frequency in Hz, starting amplitude, exponential decay rate per second)
-    partials: Vec<(f64, f64, f64)>,
-    position: u64,
-    length: u64,
-    /// Seconds
-    attack: f64,
-    /// Seconds
-    release: f64,
-    rate: SampleRate,
-}
-
-impl Tone {
-    /// `rate` should be the device's own: rodio's rate conversion distorts high partials.
-    fn new(args: Args, file: Args, rate: SampleRate) -> Result<Self, String> {
+impl Args {
+    /// Combines command line options with those from the config file; the command line wins.
+    ///
+    /// `levels` replaces `overtones` and `rolloff`, and `ratios` replaces `overtones`, `harmonics`
+    /// and `inharmonicity`. An option on the command line therefore also overrides whatever
+    /// replaces it in the file, and the other way round.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file itself combines options that replace each other. Clap has already checked
+    /// the command line.
+    fn merge(self, file: Self) -> Result<Self, String> {
         if file.levels.is_some() && (file.overtones.is_some() || file.rolloff.is_some()) {
             return Err("config file: levels cannot be combined with overtones or rolloff".into());
         }
@@ -131,30 +133,106 @@ impl Tone {
                     .into(),
             );
         }
-        // Likewise, options that ratios replace override ratios in the file.
-        let series =
-            args.overtones.is_some() || args.harmonics.is_some() || args.inharmonicity.is_some();
-        let ratios = args.ratios.or(file.ratios.filter(|_| !series));
-        // Overtones or rolloff on the command line override levels in the file.
-        let formula = args.overtones.is_some() || args.rolloff.is_some();
-        let levels = args.levels.or(file.levels.filter(|_| !formula));
+        let replaces_levels = self.overtones.is_some() || self.rolloff.is_some();
+        let replaces_ratios =
+            self.overtones.is_some() || self.harmonics.is_some() || self.inharmonicity.is_some();
+        let ratios = self.ratios.or(file.ratios.filter(|_| !replaces_ratios));
 
-        let pitches = args.pitches.or(file.pitches).unwrap_or(vec![440.0]);
-        let overtones = args.overtones.or(file.overtones).unwrap_or(8);
-        let volume = args.volume.or(file.volume).unwrap_or(0.3);
-        let duration = args.duration.or(file.duration).unwrap_or(2.0);
-        let rolloff = args.rolloff.or(file.rolloff).unwrap_or(1.0);
-        let decay = args.decay.or(file.decay).unwrap_or(0.0);
-        let attack = args.attack.or(file.attack).unwrap_or(0.0);
-        let release = args.release.or(file.release).unwrap_or(0.0);
-        let harmonics = args.harmonics.or(file.harmonics).unwrap_or(Harmonics::All);
-        let inharmonicity = match ratios {
-            Some(_) => 0.0,
-            None => args.inharmonicity.or(file.inharmonicity).unwrap_or(0.0),
-        };
+        Ok(Self {
+            config: self.config,
+            pitches: self.pitches.or(file.pitches),
+            overtones: self.overtones.or(file.overtones),
+            volume: self.volume.or(file.volume),
+            duration: self.duration.or(file.duration),
+            rolloff: self.rolloff.or(file.rolloff),
+            harmonics: self.harmonics.or(file.harmonics),
+            levels: self.levels.or(file.levels.filter(|_| !replaces_levels)),
+            inharmonicity: self
+                .inharmonicity
+                .or(file.inharmonicity)
+                .filter(|_| ratios.is_none()),
+            ratios,
+            decay: self.decay.or(file.decay),
+            attack: self.attack.or(file.attack),
+            release: self.release.or(file.release),
+        })
+    }
+}
 
-        // At or above half the sample rate, partials would alias to wrong pitches.
-        let max_hz = MAX_HZ.min(f64::from(rate.get()) / 2.0);
+/// Returns the frequency limit in Hz for a sample rate: partials must stay below it.
+///
+/// This is [`MAX_HZ`], or half the sample rate if that is lower. At or above half the rate,
+/// partials would alias, which means they come out at wrong pitches.
+fn max_hz(rate: SampleRate) -> f64 {
+    MAX_HZ.min(f64::from(rate.get()) / 2.0)
+}
+
+/// Returns the factor that moves harmonic `n` sharp of an exact multiple of the pitch.
+///
+/// This is the stiff string formula, scaled so that the fundamental stays on pitch. An
+/// `inharmonicity` of 0 gives 1 for every harmonic.
+fn stretch(n: f64, inharmonicity: f64) -> f64 {
+    ((1.0 + inharmonicity * n * n) / (1.0 + inharmonicity)).sqrt()
+}
+
+/// Returns the exponential rate per second that takes a partial to silence in `decay` seconds.
+///
+/// Silence is -60 dB, a thousandth of the starting amplitude. A `decay` of 0 means a steady tone,
+/// so its rate is 0.
+fn decay_rate(decay: f64) -> f64 {
+    if decay > 0.0 {
+        1000f64.ln() / decay
+    } else {
+        0.0
+    }
+}
+
+/// A sound ready to play: its partials, and the samples generated from them one at a time.
+///
+/// Samples are computed as they are needed, so long sounds use no extra memory.
+struct Tone {
+    /// (frequency in Hz, starting amplitude, exponential decay rate per second)
+    partials: Vec<(f64, f64, f64)>,
+    /// Index of the next sample.
+    position: u64,
+    /// Total number of samples.
+    length: u64,
+    /// Seconds to swell up to full volume.
+    attack: f64,
+    /// Seconds to fade out at the end.
+    release: f64,
+    /// Samples per second.
+    rate: SampleRate,
+}
+
+impl Tone {
+    /// Builds the tone from the command line options and the config file.
+    ///
+    /// `rate` should be the device's own, because rodio's rate conversion distorts high partials.
+    ///
+    /// Partials at or above [`max_hz`] are dropped. A harmonic series only rises, so it ends at the
+    /// first one that is too high, but ratios can be in any order, so each is checked. Amplitudes
+    /// are then scaled to add up to the volume, so the mix can never clip.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if an option is out of range, if options in the config file
+    /// conflict, or if no partial is left to play.
+    fn new(args: Args, file: Args, rate: SampleRate) -> Result<Self, String> {
+        let args = args.merge(file)?;
+        let (levels, ratios) = (args.levels, args.ratios);
+        let pitches = args.pitches.unwrap_or(vec![440.0]);
+        let overtones = args.overtones.unwrap_or(8);
+        let volume = args.volume.unwrap_or(0.3);
+        let duration = args.duration.unwrap_or(2.0);
+        let rolloff = args.rolloff.unwrap_or(1.0);
+        let decay = args.decay.unwrap_or(0.0);
+        let attack = args.attack.unwrap_or(0.0);
+        let release = args.release.unwrap_or(0.0);
+        let harmonics = args.harmonics.unwrap_or(Harmonics::All);
+        let inharmonicity = args.inharmonicity.unwrap_or(0.0);
+
+        let max_hz = max_hz(rate);
         if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= MIN_HZ && hz < max_hz) {
             return Err(format!(
                 "pitches must be one or more values from {MIN_HZ} to below {max_hz} Hz"
@@ -178,13 +256,6 @@ impl Tone {
         if !(release.is_finite() && release >= 0.0) {
             return Err("release must be 0 or greater".into());
         }
-        // -60 dB is a thousandth of the starting amplitude.
-        let decay_rate = if decay > 0.0 {
-            1000f64.ln() / decay
-        } else {
-            0.0
-        };
-
         if !(inharmonicity.is_finite() && inharmonicity >= 0.0) {
             return Err("inharmonicity must be 0 or greater".into());
         }
@@ -209,6 +280,7 @@ impl Tone {
             }
         }
 
+        let decay_rate = decay_rate(decay);
         let (levels, ratios) = (levels.as_deref(), ratios.as_deref());
         let count = levels
             .or(ratios)
@@ -222,18 +294,13 @@ impl Tone {
                         let n =
                             ratios.map_or_else(|| harmonics.number(i), |ratios| ratios[i as usize]);
                         let level = levels.map_or(n.powf(-rolloff), |levels| levels[i as usize]);
-                        // Stiff string formula, scaled to keep the fundamental on pitch.
-                        let stretch =
-                            ((1.0 + inharmonicity * n * n) / (1.0 + inharmonicity)).sqrt();
-                        let ratio = n * stretch;
+                        let ratio = n * stretch(n, inharmonicity);
                         (hz * ratio, level, decay_rate * ratio)
                     })
-                    // A series only rises, so stop at the first one; ratios can be in any order.
                     .take_while(move |&(hz, ..)| ratios.is_some() || hz < max_hz)
                     .filter(move |&(hz, ..)| hz < max_hz)
             })
             .collect();
-        // Scale so the sum of all partials can never exceed `volume` and clip.
         let total: f64 = partials.iter().map(|&(_, amplitude, _)| amplitude).sum();
         if !(total.is_finite() && total > 0.0) {
             return Err(format!(
@@ -253,23 +320,32 @@ impl Tone {
             rate,
         })
     }
+
+    /// Returns the volume at the current position, from 0 to 1, as set by attack and release.
+    ///
+    /// Both last at least [`FADE_SECS`] to prevent clicks. Sounds too short for that use a quarter
+    /// of their length, so they still reach full volume.
+    fn envelope(&self) -> f64 {
+        let rate = f64::from(self.rate.get());
+        let secs = self.position as f64 / rate;
+        let remaining = (self.length - self.position) as f64 / rate;
+        let shortest = FADE_SECS.min(self.length as f64 / rate / 4.0);
+        let fade_in = secs / shortest.max(self.attack);
+        let fade_out = remaining / shortest.max(self.release);
+        fade_in.min(fade_out).min(1.0)
+    }
 }
 
 impl Iterator for Tone {
     type Item = rodio::Sample;
 
+    /// Returns the next sample, the sum of all partials at this moment, or `None` at the end.
     fn next(&mut self) -> Option<Self::Item> {
         if self.position >= self.length {
             return None;
         }
-        let rate = f64::from(self.rate.get());
-        let secs = self.position as f64 / rate;
-        let remaining = (self.length - self.position) as f64 / rate;
-        // Shorter for very short sounds, so they still reach full volume.
-        let fade_secs = FADE_SECS.min(self.length as f64 / rate / 4.0);
-        let fade_in = secs / fade_secs.max(self.attack);
-        let fade_out = remaining / fade_secs.max(self.release);
-        let fade = fade_in.min(fade_out).min(1.0);
+        let secs = self.position as f64 / f64::from(self.rate.get());
+        let envelope = self.envelope();
         self.position += 1;
 
         let sum: f64 = self
@@ -279,25 +355,33 @@ impl Iterator for Tone {
                 amplitude * (-decay_rate * secs).exp() * (TAU * hz * secs).sin()
             })
             .sum();
-        Some((sum * fade) as rodio::Sample)
+        Some((sum * envelope) as rodio::Sample)
     }
 }
 
 impl Source for Tone {
+    /// Returns `None`, because the channel count and sample rate never change.
     fn current_span_len(&self) -> Option<usize> {
         None
     }
+
+    /// Returns 1: the tone is mono, and rodio copies it to the left and right speakers.
     fn channels(&self) -> ChannelCount {
         NonZero::<u16>::MIN
     }
+
+    /// Returns the rate the tone was built for.
     fn sample_rate(&self) -> SampleRate {
         self.rate
     }
+
+    /// Returns `None`, which rodio takes as unknown. Nothing here needs it.
     fn total_duration(&self) -> Option<Duration> {
         None
     }
 }
 
+/// Runs the program, and prints any error and exits with status 1.
 fn main() {
     if let Err(e) = run() {
         eprintln!("error: {e}");
@@ -316,6 +400,13 @@ fn start(tone: Tone, mixer: &Mixer) -> Receiver<()> {
     ended
 }
 
+/// Reads the options, plays the tone on the default audio device and waits for it to finish.
+///
+/// The wait also ends if rodio drops the tone early, since there is nothing left to hear.
+///
+/// # Errors
+///
+/// Fails if the config file cannot be read, an option is invalid, or no audio device opens.
 fn run() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
     let file = match &args.config {
@@ -330,7 +421,6 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut sink = rodio::DeviceSinkBuilder::open_default_sink()?;
     sink.log_on_drop(false);
     let tone = Tone::new(args, file, sink.config().sample_rate())?;
-    // An error would mean the sound was dropped, so there is nothing left to wait for.
     let _ = start(tone, sink.mixer()).recv();
     std::thread::sleep(DRAIN);
     Ok(())
@@ -341,12 +431,24 @@ mod tests {
     use super::*;
     use clap::CommandFactory;
 
+    /// Sample rate for tests that don't depend on one.
     const RATE: u32 = 48_000;
 
+    /// Returns a sample rate in the type rodio uses.
     fn rate(hz: u32) -> SampleRate {
         NonZero::new(hz).unwrap()
     }
 
+    /// Returns the loudest sample in the 20 ms starting at `secs`.
+    fn peak(samples: &[rodio::Sample], secs: f64) -> f64 {
+        let from = (secs * f64::from(RATE)) as usize;
+        let window = &samples[from..from + RATE as usize / 50];
+        window
+            .iter()
+            .fold(0.0, |max, &s| max.max(f64::from(s).abs()))
+    }
+
+    /// Builds a tone from command line options and the text of a config file.
     fn tone(cli: &str, file: &str) -> Result<Tone, String> {
         let args = Args::parse_from(format!("tmbr {cli}").split_whitespace());
         Tone::new(args, toml::from_str(file).unwrap(), rate(RATE))
@@ -373,17 +475,18 @@ mod tests {
         assert_eq!(even, [100.0, 200.0, 400.0, 600.0]);
     }
 
+    /// The expected values are 200 * sqrt(1.04 / 1.01) and 300 * sqrt(1.09 / 1.01).
     #[test]
     fn inharmonicity_stretches_overtones_only() {
         let partials = tone("-p 100 -o 2", "inharmonicity = 0.01")
             .unwrap()
             .partials;
         assert_eq!(partials[0].0, 100.0);
-        // 200 * sqrt(1.04 / 1.01) and 300 * sqrt(1.09 / 1.01)
         assert!((partials[1].0 - 202.948).abs() < 0.001);
         assert!((partials[2].0 - 311.655).abs() < 0.001);
     }
 
+    /// Levels set each amplitude, unless the command line asks for the formula with `-o` or `-r`.
     #[test]
     fn custom_levels_replace_the_formula() {
         let file = "volume = 1\nlevels = [2, 0, 6]";
@@ -394,14 +497,13 @@ mod tests {
         );
         assert_eq!(partials("-p 100 --harmonics odd")[2], (500.0, 0.75, 0.0));
         assert_eq!(partials("-l 1,1"), [(440.0, 0.5, 0.0), (880.0, 0.5, 0.0)]);
-        // The formula on the command line beats levels in the file.
         assert_eq!(partials("-o 4").len(), 5);
         assert_eq!(partials("-r 2").len(), 9);
     }
 
+    /// `-p 20000 -l 0,1` fails because its only audible level is above the frequency limit.
     #[test]
     fn rejects_bad_levels() {
-        // The last one has its only audible level above the limit.
         for cli in [
             "-l 0,0",
             "-l NaN",
@@ -416,28 +518,26 @@ mod tests {
         assert!(Args::try_parse_from(["tmbr", "-l", "1", "-o", "2"]).is_err());
     }
 
+    /// Half way through its decay the fundamental is at -30 dB, and an octave up is already at -60 dB.
     #[test]
     fn higher_partials_decay_faster() {
-        // Loudest sample in the 20 ms starting at `secs`, relative to the start of the tone.
         let level = |cli: &str, secs: f64| {
             let samples: Vec<_> = tone(cli, "decay = 1").unwrap().collect();
-            let from = (secs * f64::from(RATE)) as usize;
-            let window = &samples[from..from + RATE as usize / 50];
-            window
-                .iter()
-                .fold(0f64, |max, &s| max.max(f64::from(s).abs()))
+            peak(&samples, secs)
         };
-        // Half way to -60 dB is -30 dB; an octave up is already at -60 dB.
         assert!((level("-v 1 --ratios 1", 0.5) - 0.0316).abs() < 0.001);
         assert!((level("-v 1 --ratios 2", 0.5) - 0.001).abs() < 0.0001);
         assert!(level("-v 1 --ratios 1 --decay 0", 0.5) > 0.99);
     }
 
+    /// With the default rolloff, the bell's levels are 0.5, 2 and 1, scaled to add up to 1.
+    ///
+    /// Partials above the limit are dropped wherever they are in the list, and the command line wins
+    /// whether the ratios are there or in the file.
     #[test]
     fn ratios_set_exact_frequencies() {
         let partials = |cli, file| tone(cli, file).unwrap().partials;
         let bell = "volume = 1\npitches = [100]\nratios = [2, 0.5, 1]";
-        // Default rolloff: levels 0.5, 2 and 1, scaled to add up to 1.
         let expected = [
             (200.0, 0.5 / 3.5, 0.0),
             (50.0, 2.0 / 3.5, 0.0),
@@ -445,9 +545,7 @@ mod tests {
         ];
         assert_eq!(partials("", bell), expected);
         assert_eq!(partials("-l 0,1,1", bell)[1], (50.0, 0.5, 0.0));
-        // Partials above the limit are dropped wherever they are in the list.
         assert_eq!(partials("--ratios 1,500,2", bell).len(), 2);
-        // The command line wins in both directions.
         assert_eq!(partials("-o 4", bell).len(), 5);
         assert_eq!(partials("-i 0", bell).len(), 9);
         assert_eq!(
@@ -471,6 +569,9 @@ mod tests {
         assert!(Args::try_parse_from(["tmbr", "--ratios", "1", "-i", "0"]).is_err());
     }
 
+    /// Every option needs a section in settings.md, and every documented example must be valid.
+    ///
+    /// Examples with `--config` are checked with the first config shown on the same page.
     #[test]
     fn docs_match_the_code() {
         let settings = include_str!("../docs/settings.md");
@@ -502,7 +603,6 @@ mod tests {
                 let result = Args::try_parse_from(command.split_whitespace())
                     .map_err(|e| e.to_string())
                     .and_then(|args| {
-                        // Examples with --config use the first config shown on the same page.
                         let file = match args.config {
                             Some(_) => toml::from_str(configs[0]).unwrap(),
                             None => Args::default(),
@@ -542,24 +642,20 @@ mod tests {
         assert!(samples[0] == 0.0 && samples[samples.len() - 1].abs() < 0.05);
     }
 
+    /// The volume rises for 1 second, holds full for 1 second and falls for 2.
     #[test]
     fn attack_and_release_shape_the_volume() {
         let file = "attack = 1\nrelease = 2";
         let samples: Vec<_> = tone("-o 0 -v 1 -d 4", file).unwrap().collect();
-        // Loudest sample in the 20 ms starting at `secs`.
-        let level = |secs: f64| {
-            let from = (secs * f64::from(RATE)) as usize;
-            let window = &samples[from..from + RATE as usize / 50];
-            window.iter().fold(0f32, |max, &s| max.max(s.abs()))
-        };
+        let level = |secs| peak(&samples, secs);
         assert!(level(0.0) < 0.03);
         assert!((level(0.5) - 0.51).abs() < 0.02);
-        // Full from the end of the attack to the start of the release.
         assert!(level(1.0) > 0.99 && level(1.97) > 0.99);
         assert!((level(3.0) - 0.5).abs() < 0.02);
         assert!(level(3.98) < 0.02);
     }
 
+    /// Stands in for a stereo device by reading up to one second from the mixer.
     #[test]
     fn device_gets_exactly_what_was_generated() {
         for hz in [44_100, 48_000, 96_000] {
@@ -570,7 +666,6 @@ mod tests {
             let (mixer, output) = rodio::mixer::mixer(NonZero::new(2).unwrap(), rate(hz));
             let ended = start(make(), &mixer);
             assert!(ended.try_recv().is_err());
-            // One second of stereo, or less if the output ends.
             let sent: Vec<_> = output.take(2 * hz as usize).collect();
             assert!(ended.try_recv().is_ok());
 
@@ -580,20 +675,21 @@ mod tests {
         }
     }
 
+    /// The limit is 22050 Hz on the slow device, and 24000 Hz however fast the device is.
+    ///
+    /// `level` measures the amplitude at one frequency, to show that the pitch does not shift.
     #[test]
     fn follows_the_device_rate() {
         let at = |hz| {
             let args = Args::parse_from(["tmbr", "-p", "7500", "-o", "8", "-d", "1"]);
             Tone::new(args, Args::default(), rate(hz)).unwrap()
         };
-        // Limits are 22050 Hz, and 24000 Hz however fast the device is.
         assert_eq!(at(44_100).partials.len(), 2);
         assert_eq!(at(96_000).partials.len(), 3);
         for hz in [44_100, 96_000] {
             assert_eq!(at(hz).sample_rate().get(), hz);
             let samples: Vec<_> = at(hz).map(f64::from).collect();
             assert_eq!(samples.len(), hz as usize);
-            // Amplitude of the wave at `f` Hz: the pitch must not shift with the rate.
             let level = |f: f64| -> f64 {
                 let step = TAU * f / f64::from(hz);
                 let wave = samples.iter().enumerate();
