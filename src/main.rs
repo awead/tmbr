@@ -958,15 +958,10 @@ mod tests {
     #[test]
     fn resonance_limit_keeps_the_balance() {
         let cli = "-p 50,1000 -o 0 -v 1 --pitch-spread 1 --cutoff 1000 --resonance 10";
-        let samples: Vec<_> = tone(&format!("{cli} -d 2.1"), "").unwrap().collect();
-        assert!(samples.iter().all(|s| s.abs() <= 1.0 + 1e-6));
-        let second = 2 * RATE as usize;
-        let side = |side: usize| -> Vec<f64> {
-            let channel = samples[second..2 * second].iter().skip(side).step_by(2);
-            channel.map(|&s| f64::from(s)).collect()
-        };
-        assert!((level(&side(0), 50.0) - 0.1).abs() < 0.002);
-        assert!((level(&side(1), 1000.0) - 1.0).abs() < 0.002);
+        let [left, right] = sides(cli, "");
+        assert!(left.iter().chain(&right).all(|s| s.abs() <= 1.0 + 1e-6));
+        assert!((level(&left, 50.0) - 0.1).abs() < 0.002);
+        assert!((level(&right, 1000.0) - 1.0).abs() < 0.002);
     }
 
     /// Covers values outside the range of each option, infinity, NaN and an empty list.

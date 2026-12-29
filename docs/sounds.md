@@ -14,12 +14,12 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 
 ## Basic waves
 
-The classic synthesizer waveforms, useful as reference points.
+The classic synthesizer waveforms, useful as reference points. They use `--mono` because stereo makes each overtone louder on one side, which changes the shape of the wave.
 
-    tmbr -p 220 -o 0                              # sine: pure, no overtones
-    tmbr -p 220 -o 60                             # sawtooth: full and buzzy
-    tmbr -p 220 -o 50 --harmonics odd             # square: hollow and buzzy
-    tmbr -p 220 -o 20 --harmonics odd -r 2        # triangle: hollow and soft
+    tmbr -p 220 -o 0 --mono                       # sine: pure, no overtones
+    tmbr -p 220 -o 60 --mono                      # sawtooth: full and buzzy
+    tmbr -p 220 -o 50 --harmonics odd --mono      # square: hollow and buzzy
+    tmbr -p 220 -o 20 --harmonics odd -r 2 --mono # triangle: hollow and soft
 
 ## Steady sounds
 
