@@ -9,6 +9,7 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 3. **How bright?** Raise `overtones` or lower `rolloff` for brighter, the reverse for softer.
 4. **Fine tune** with `levels` when the formula is not close enough.
 5. **Or let FM make the overtones.** Use `-o 0` with `fm-ratio` and `fm-depth` for electric and metallic sounds, and `fm-decay` to mellow them as they ring.
+6. **Too bright or too plain?** Add `cutoff` to take the top off any sound, and `resonance` to make it nasal.
 
 ## Basic waves
 
@@ -67,6 +68,18 @@ With `-o 0` each pitch is one sine wave, and all the overtones come from FM.
 
 - A whole `fm-ratio` stays in tune with the pitch. A ratio just off a whole number, such as 2.005, makes the sound shimmer slowly. Avoid ratios just off 1, such as 1.005: they also create a strong wave too low to hear, which uses up volume and can end in a thump.
 - The electric piano, bell and bass use `fm-decay` to start bright and mellow as they ring, as real ones do. Leave it out to hear the difference.
+
+## Filtered sounds
+
+Subtractive synthesis: start with a buzzy wave, then remove the top with `cutoff` and add bite with `resonance`.
+
+    tmbr -p 110 -o 60 --cutoff 800 --resonance 5 -d 3                                     # nasal synth
+    tmbr -p 55 -o 100 --cutoff 400 --resonance 8 --decay 1.5 -d 1.5                       # squelchy bass
+    tmbr -p 110 -o 50 --harmonics odd --cutoff 600 -a 0.05 --release 0.1 -d 3             # muted reed
+    tmbr -p 220,261.63,329.63 -o 40 --cutoff 700 -a 1 --release 2 -d 6                    # warm pad: A minor
+    tmbr -p 110 -o 0 --fm-ratio 2 --fm-depth 5 --cutoff 700 --resonance 3 --decay 3 -d 3  # FM with a softened top
+
+Filtering makes these quieter than unfiltered sounds, so raise `volume` if needed.
 
 ## Chords and textures
 

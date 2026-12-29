@@ -13,6 +13,7 @@ Plays one or more pitches, each with its harmonic overtone series.
     tmbr -p 220 -o 12 --decay 3 -d 3                   # rings out like a plucked string
     tmbr -p 220 -o 20 --attack 0.5 --release 0.5 -d 3  # like a bowed string
     tmbr -p 220 -o 0 --fm-ratio 1.4 --fm-depth 4 --fm-decay 6 --decay 6 -d 6  # FM bell
+    tmbr -p 110 -o 60 --cutoff 800 --resonance 5       # filtered, like a classic synthesizer
     tmbr --config chord.toml --volume 0.5              # options override the file
 
 See [Settings](docs/settings.md) for every option in detail and [Sounds](docs/sounds.md) for recipes: strings, bells, organs, drums and more.
@@ -33,6 +34,8 @@ release = 0                      # seconds to fade out at the end
 fm-ratio = 1                     # FM modulator frequency, as a multiple of the pitch
 fm-depth = 0                     # FM strength; 0 is off
 fm-decay = 0                     # seconds for the FM to fade away; 0 is constant
+cutoff = 2000                    # Hz; filters out what is above it; leave out for no filter
+resonance = 0.7                  # boost at the cutoff; 0.7 is none
 ```
 
 To set each overtone's level yourself, use `levels` instead of `overtones` and `rolloff`:

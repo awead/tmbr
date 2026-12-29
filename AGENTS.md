@@ -20,6 +20,7 @@ Tests make no sound and need no audio device. Running the binary plays through t
 - `Args::merge` combines the command line with the file. `Tone::new` validates the options and builds the sound from the synthesis modules, which apply defaults to their own options and validate them:
   - `src/additive.rs`: `Series` computes the partials of each pitch.
   - `src/fm.rs`: `Fm` gives each partial a modulator, which shifts its phase.
+  - `src/subtractive.rs`: `Filter` is a low-pass filter on the sum of all partials, so it works on any input wave.
 - `Tone` then generates samples lazily as a `rodio::Source`, so long durations use no extra memory.
 
 ## Documentation
@@ -41,7 +42,8 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 - Keep fields in `Args` as `Option`. A clap `default_value` would always override the config file.
 - Overtone count excludes the fundamental: `overtones = 8` means harmonics 1 to 9, or 1, 3, ... 17 with `harmonics = "odd"`.
 - `levels` replaces `overtones` and `rolloff`; `ratios` replaces `overtones`, `harmonics` and `inharmonicity`. Setting both in one place is an error; across the two, the command line wins.
-- Partial amplitudes must sum to `volume`, so the mix can never clip.
+- Partial amplitudes must sum to `volume`, so the mix can never clip. Resonance can exceed that, so `Filter` turns its output down to fit.
+- Apply the envelope after the filter, or its ringing ends in a click.
 - FM depth is limited per partial so that sidebands above the frequency limit stay below -60 dB; otherwise they alias.
 - Generate at the device's own sample rate; rodio's conversion distorts high partials.
 - Drop partials at or above `MAX_HZ` or half the sample rate, whichever is lower; above half the rate they would alias to wrong pitches.

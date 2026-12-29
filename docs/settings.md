@@ -19,6 +19,8 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`fm-ratio`](#fm-ratio) | | 1 | Which overtones FM adds |
 | [`fm-depth`](#fm-depth) | | 0 | How strong the FM is |
 | [`fm-decay`](#fm-decay) | | 0 | How the FM fades away |
+| [`cutoff`](#cutoff) | | | Filters out high frequencies |
+| [`resonance`](#resonance) | | 0.7 | How much the filter boosts its cutoff |
 | [`config`](#config-file) | `-c` | | Config file to read (command line only) |
 
 A few terms:
@@ -227,6 +229,48 @@ Any value of 0 or more works, and it can be combined with every other setting. I
 - Most of the change comes early: the depth halves every tenth of this time.
 - It changes only the brightness. [`decay`](#decay) fades the loudness, and with `-o 0` it does not make the sound mellower, so ringing sounds usually need both.
 - Without `decay`, the sound settles into the plain partials and holds there. With `-o 0` that is a pure sine.
+
+## cutoff
+
+Subtractive synthesis starts with a rich sound and takes frequencies away. This puts the whole sound, with all its pitches, overtones and FM, through a low-pass filter, which keeps what is below the cutoff and increasingly removes what is above it. Without this setting there is no filter.
+
+    tmbr -p 110 -o 60 --cutoff 2000                 # slightly softened
+    tmbr -p 110 -o 60 --cutoff 400                  # dark and muffled
+    tmbr -p 220 -o 0 --fm-depth 5 --cutoff 1000     # FM without its harsh top
+
+How much is left at each frequency, with the default [`resonance`](#resonance):
+
+| Half the cutoff | The cutoff | Twice the cutoff | 4 times the cutoff |
+|---|---|---|---|
+| 97% | 70% | 24% | 6% |
+
+The value is in Hz, from 20 to below the same upper limit as [`pitches`](#pitches). It can be combined with every other setting.
+
+- The filter can only remove what is there, so give it plenty of overtones or FM. With few overtones it does little.
+- It stays at the same frequency whatever the pitch, so high notes lose more overtones than low ones.
+- Avoid cutoffs far below the pitch: the filter then removes nearly everything, and the sound is very quiet.
+- Filtered sounds are quieter, since part of the sound is gone. Raise [`volume`](#volume) to make up for it.
+
+## resonance
+
+How strongly the filter boosts frequencies near the [`cutoff`](#cutoff). A partial right at the cutoff has its level multiplied by this value. It does nothing without a cutoff.
+
+| Resonance | Character |
+|---|---|
+| 0.5 | Gentle and dull |
+| 0.7 | Even, no boost |
+| 2 to 5 | Nasal, the classic synthesizer sound |
+| 10 to 20 | One overtone whistles above the rest |
+
+    tmbr -p 110 -o 60 --cutoff 800 --resonance 0.7
+    tmbr -p 110 -o 60 --cutoff 800 --resonance 5
+    tmbr -p 110 -o 60 --cutoff 880 --resonance 20   # harmonic 8 whistles
+
+Any value above 0 works, and it can be combined with every other setting.
+
+- The boost is strongest when the cutoff is a harmonic of the pitch, such as 880 Hz for a pitch of 110 Hz.
+- The boost never takes the sound above [`volume`](#volume). If it would, the whole sound is turned down to fit, within the first moments of the sound.
+- Avoid values above about 20. The filter then rings like a bell at the cutoff, so the start of the sound is slightly distorted while it is turned down, and the rest of the sound is drowned out.
 
 ## Config file
 
