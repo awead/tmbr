@@ -94,6 +94,10 @@ struct Args {
     /// Seconds to swell up to full volume, 0 = start at once [default: 0]
     #[arg(short, long)]
     attack: Option<f64>,
+
+    /// Seconds to fade out at the end, within the duration, 0 = stop at once [default: 0]
+    #[arg(long)]
+    release: Option<f64>,
 }
 
 struct Tone {
@@ -103,6 +107,8 @@ struct Tone {
     length: u64,
     /// Seconds
     attack: f64,
+    /// Seconds
+    release: f64,
     rate: SampleRate,
 }
 
@@ -137,6 +143,7 @@ impl Tone {
         let rolloff = args.rolloff.or(file.rolloff).unwrap_or(1.0);
         let decay = args.decay.or(file.decay).unwrap_or(0.0);
         let attack = args.attack.or(file.attack).unwrap_or(0.0);
+        let release = args.release.or(file.release).unwrap_or(0.0);
         let harmonics = args.harmonics.or(file.harmonics).unwrap_or(Harmonics::All);
         let inharmonicity = match ratios {
             Some(_) => 0.0,
@@ -164,6 +171,9 @@ impl Tone {
         }
         if !(attack.is_finite() && attack >= 0.0) {
             return Err("attack must be 0 or greater".into());
+        }
+        if !(release.is_finite() && release >= 0.0) {
+            return Err("release must be 0 or greater".into());
         }
         // -60 dB is a thousandth of the starting amplitude.
         let decay_rate = if decay > 0.0 {
@@ -236,6 +246,7 @@ impl Tone {
             position: 0,
             length: (duration * f64::from(rate.get())).ceil() as u64,
             attack,
+            release,
             rate,
         })
     }
@@ -254,7 +265,8 @@ impl Iterator for Tone {
         // Shorter for very short sounds, so they still reach full volume.
         let fade_secs = FADE_SECS.min(self.length as f64 / rate / 4.0);
         let fade_in = secs / fade_secs.max(self.attack);
-        let fade = fade_in.min(remaining / fade_secs).min(1.0);
+        let fade_out = remaining / fade_secs.max(self.release);
+        let fade = fade_in.min(fade_out).min(1.0);
         self.position += 1;
 
         let sum: f64 = self
@@ -518,8 +530,9 @@ mod tests {
     }
 
     #[test]
-    fn attack_swells_to_full_volume() {
-        let samples: Vec<_> = tone("-o 0 -v 1 -d 2", "attack = 1").unwrap().collect();
+    fn attack_and_release_shape_the_volume() {
+        let file = "attack = 1\nrelease = 2";
+        let samples: Vec<_> = tone("-o 0 -v 1 -d 4", file).unwrap().collect();
         // Loudest sample in the 20 ms starting at `secs`.
         let level = |secs: f64| {
             let from = (secs * f64::from(RATE)) as usize;
@@ -528,8 +541,10 @@ mod tests {
         };
         assert!(level(0.0) < 0.03);
         assert!((level(0.5) - 0.51).abs() < 0.02);
-        // Full from the end of the attack until the usual short fade out.
-        assert!(level(1.0) > 0.99 && level(1.96) > 0.99);
+        // Full from the end of the attack to the start of the release.
+        assert!(level(1.0) > 0.99 && level(1.97) > 0.99);
+        assert!((level(3.0) - 0.5).abs() < 0.02);
+        assert!(level(3.98) < 0.02);
     }
 
     #[test]
@@ -571,6 +586,8 @@ mod tests {
             "--decay=-1",
             "-a inf",
             "--attack=-1",
+            "--release inf",
+            "--release=-1",
             "--inharmonicity=-1",
         ] {
             assert!(tone(cli, "").is_err(), "{cli}");

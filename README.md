@@ -3,16 +3,16 @@
 Plays one or more pitches, each with its harmonic overtone series.
 
     cargo install --path .
-    tmbr                                        # A440 with 8 overtones
-    tmbr -p 220,277.18,329.63 -o 12 -d 4        # A major chord
-    tmbr -p 440 --rolloff 2                     # overtones fade faster
-    tmbr -p 220 --harmonics odd                 # hollow, clarinet-like
-    tmbr -p 220 --levels 1,0.5,0.8,0.2          # your own overtone mix
-    tmbr -p 110 -o 20 --inharmonicity 0.0005    # stretched like a piano string
-    tmbr -p 440 --ratios 0.5,1,1.2,1.5,2,3,4    # bell-like
-    tmbr -p 220 -o 12 --decay 3 -d 3            # rings out like a plucked string
-    tmbr -p 220 -o 20 --attack 0.5 -d 3         # swells in like a bowed string
-    tmbr --config chord.toml --volume 0.5       # options override the file
+    tmbr                                               # A440 with 8 overtones
+    tmbr -p 220,277.18,329.63 -o 12 -d 4               # A major chord
+    tmbr -p 440 --rolloff 2                            # overtones fade faster
+    tmbr -p 220 --harmonics odd                        # hollow, clarinet-like
+    tmbr -p 220 --levels 1,0.5,0.8,0.2                 # your own overtone mix
+    tmbr -p 110 -o 20 --inharmonicity 0.0005           # stretched like a piano string
+    tmbr -p 440 --ratios 0.5,1,1.2,1.5,2,3,4           # bell-like
+    tmbr -p 220 -o 12 --decay 3 -d 3                   # rings out like a plucked string
+    tmbr -p 220 -o 20 --attack 0.5 --release 0.5 -d 3  # like a bowed string
+    tmbr --config chord.toml --volume 0.5              # options override the file
 
 See [Settings](docs/settings.md) for every option in detail and [Sounds](docs/sounds.md) for recipes: strings, bells, organs, drums and more.
 
@@ -28,6 +28,7 @@ harmonics = "all"                # all, odd or even; the fundamental always play
 inharmonicity = 0                # stretches overtones sharp; 0.0005 is roughly a piano
 decay = 0                        # seconds for the fundamental to ring out; 0 is steady
 attack = 0                       # seconds to swell up to full volume
+release = 0                      # seconds to fade out at the end
 ```
 
 To set each overtone's level yourself, use `levels` instead of `overtones` and `rolloff`:

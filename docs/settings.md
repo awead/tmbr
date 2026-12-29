@@ -15,6 +15,7 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`ratios`](#ratios) | | | Your own frequency for each overtone |
 | [`decay`](#decay) | | 0 | How the sound rings out |
 | [`attack`](#attack) | `-a` | 0 | How slowly the sound swells in |
+| [`release`](#release) | | 0 | How slowly the sound fades out |
 | [`config`](#config-file) | `-c` | | Config file to read (command line only) |
 
 A few terms:
@@ -46,7 +47,7 @@ Length in seconds, above 0. Fractions are fine.
 
     tmbr -d 0.25
 
-The sound always stops here, even if [`decay`](#decay) has not finished. A 10 ms fade at each end prevents clicks; sounds under 40 ms use a shorter one. For a slower start, use [`attack`](#attack).
+The sound always stops here, even if [`decay`](#decay) has not finished. A 10 ms fade at each end prevents clicks; sounds under 40 ms use a shorter one. For a slower start or end, use [`attack`](#attack) and [`release`](#release).
 
 ## volume
 
@@ -166,6 +167,19 @@ Any value of 0 or more works, and it can be combined with every other setting. A
 
 - The attack is part of [`duration`](#duration), not added to it. If it is longer, the sound stops before reaching full volume.
 - [`decay`](#decay) starts at the same moment, not after the attack. With both, the sound swells and then dies away, and never quite reaches full volume.
+
+## release
+
+Seconds for the sound to fade out at the end. 0 stops at once, apart from the 10 ms fade that prevents a click.
+
+    tmbr -p 220 -o 20 --release 0.3 -d 2     # gentle ending
+    tmbr -p 220 -o 20 -a 1 --release 2 -d 5  # swells in, holds, fades away
+
+Any value of 0 or more works, and it can be combined with every other setting. All partials fade together, unlike [`decay`](#decay), where higher ones fade first.
+
+- The release is part of [`duration`](#duration), not added to it: `-d 5 --release 2` starts fading after 3 seconds.
+- If [`attack`](#attack) and release together are longer than the duration, the sound turns around early and never reaches full volume.
+- With [`decay`](#decay), use a release to smooth the ending when the duration cuts the ring short.
 
 ## Config file
 
