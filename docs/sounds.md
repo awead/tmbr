@@ -9,7 +9,7 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 3. **How bright?** Raise `overtones` or lower `rolloff` for brighter, the reverse for softer.
 4. **Fine tune** with `levels` when the formula is not close enough.
 5. **Or let FM make the overtones.** Use `-o 0` with `fm-ratio` and `fm-depth` for electric and metallic sounds, and `fm-decay` to mellow them as they ring.
-6. **Too bright or too plain?** Add `cutoff` to take the top off any sound, and `resonance` to make it nasal.
+6. **Too bright or too plain?** Add `cutoff` to take the top off any sound, `resonance` to make it nasal, and `cutoff-end` to make it move.
 
 ## Basic waves
 
@@ -78,6 +78,13 @@ Subtractive synthesis: start with a buzzy wave, then remove the top with `cutoff
     tmbr -p 110 -o 50 --harmonics odd --cutoff 600 -a 0.05 --release 0.1 -d 3             # muted reed
     tmbr -p 220,261.63,329.63 -o 40 --cutoff 700 -a 1 --release 2 -d 6                    # warm pad: A minor
     tmbr -p 110 -o 0 --fm-ratio 2 --fm-depth 5 --cutoff 700 --resonance 3 --decay 3 -d 3  # FM with a softened top
+
+Move the filter with `cutoff-end` and the sound changes as it plays:
+
+    tmbr -p 55 -o 100 --cutoff 3000 --cutoff-end 150 --cutoff-time 0.4 --resonance 4 --decay 3 -d 1.5     # synth bass "wow"
+    tmbr -p 110 -o 60 --cutoff 200 --cutoff-end 5000 --resonance 3 --release 0.3 -d 4                     # slow opening sweep
+    tmbr -p 220,261.63,329.63 -o 40 --cutoff 3000 --cutoff-end 300 -a 0.5 --release 2 -d 6                # pad that darkens
+    tmbr -p 110 -o 0 --fm-depth 5 --cutoff 200 --cutoff-end 3000 --cutoff-time 0.3 --resonance 2 -d 2     # FM "wah"
 
 Filtering makes these quieter than unfiltered sounds, so raise `volume` if needed.
 

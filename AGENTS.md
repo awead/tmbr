@@ -20,7 +20,7 @@ Tests make no sound and need no audio device. Running the binary plays through t
 - `Args::merge` combines the command line with the file. `Tone::new` validates the options and builds the sound from the synthesis modules, which apply defaults to their own options and validate them:
   - `src/additive.rs`: `Series` computes the partials of each pitch.
   - `src/fm.rs`: `Fm` gives each partial a modulator, which shifts its phase.
-  - `src/subtractive.rs`: `Filter` is a low-pass filter on the sum of all partials, so it works on any input wave.
+  - `src/subtractive.rs`: `Filter` is a low-pass filter on the sum of all partials, so it works on any input wave. Its cutoff can glide.
 - `Tone` then generates samples lazily as a `rodio::Source`, so long durations use no extra memory.
 
 ## Documentation

@@ -112,6 +112,15 @@ struct Args {
     /// 20 = whistling. Needs cutoff [default: 0.7]
     #[arg(long)]
     resonance: Option<f64>,
+
+    /// Glide the filter from cutoff to this many Hz, down or up, then hold it there. Needs cutoff
+    /// [default: no glide]
+    #[arg(long)]
+    cutoff_end: Option<f64>,
+
+    /// Seconds the filter takes to glide to cutoff-end [default: the whole duration]
+    #[arg(long)]
+    cutoff_time: Option<f64>,
 }
 
 impl Args {
@@ -166,6 +175,8 @@ impl Args {
             fm_decay: self.fm_decay.or(file.fm_decay),
             cutoff: self.cutoff.or(file.cutoff),
             resonance: self.resonance.or(file.resonance),
+            cutoff_end: self.cutoff_end.or(file.cutoff_end),
+            cutoff_time: self.cutoff_time.or(file.cutoff_time),
         })
     }
 }
@@ -218,9 +229,9 @@ impl Tone {
         let series = Series::new(&args)?;
         let fm = Fm::new(&args)?;
         let volume = args.volume.unwrap_or(0.3);
-        let filter = Filter::new(&args, volume, rate)?;
-        let pitches = args.pitches.unwrap_or(vec![440.0]);
         let duration = args.duration.unwrap_or(2.0);
+        let filter = Filter::new(&args, volume, duration, rate)?;
+        let pitches = args.pitches.unwrap_or(vec![440.0]);
         let attack = args.attack.unwrap_or(0.0);
         let release = args.release.unwrap_or(0.0);
 
@@ -313,7 +324,7 @@ impl Iterator for Tone {
             })
             .sum();
         let wave = match &mut self.filter {
-            Some(filter) => filter.apply(sum),
+            Some(filter) => filter.apply(sum, secs),
             None => sum,
         };
         Some((wave * envelope) as rodio::Sample)
@@ -773,6 +784,30 @@ mod tests {
         assert!(sideband > 0.005 && sideband < 0.02);
     }
 
+    /// With a resonance of 0.5, a sine at x times the cutoff has the level 1 / (1 + x^2).
+    ///
+    /// Gliding 4 octaves, the cutoff passes the sine's 1000 Hz half way. It holds after the glide,
+    /// and without a time it takes the whole duration.
+    #[test]
+    fn cutoff_glides_and_then_holds() {
+        let file = "cutoff = 4000\ncutoff-end = 250\nresonance = 0.5";
+        for (cli, times) in [
+            ("-d 3 --cutoff-time 2", [0.05, 1.0, 2.0, 2.9]),
+            ("-d 1", [0.02, 0.49, 0.97, 0.97]),
+            (
+                "-d 3 --cutoff-time 2 --cutoff 250 --cutoff-end 4000",
+                [2.9, 1.0, 0.02, 0.02],
+            ),
+        ] {
+            let cli = format!("-p 1000 -o 0 -v 1 {cli}");
+            let samples: Vec<_> = tone(&cli, file).unwrap().collect();
+            for (secs, expected) in times.into_iter().zip([0.94, 0.5, 0.06, 0.06]) {
+                let peak = peak(&samples, secs);
+                assert!((peak - expected).abs() < 0.03, "{cli} at {secs}: {peak}");
+            }
+        }
+    }
+
     /// Without the limit, a sine at the cutoff would be 20 times too loud.
     #[test]
     fn resonance_stays_within_the_volume() {
@@ -818,6 +853,10 @@ mod tests {
             "--cutoff NaN",
             "--resonance 0",
             "--resonance inf",
+            "--cutoff 500 --cutoff-end 19",
+            "--cutoff 500 --cutoff-end 24000",
+            "--cutoff-time 0",
+            "--cutoff-time inf",
         ] {
             assert!(tone(cli, "").is_err(), "{cli}");
         }
