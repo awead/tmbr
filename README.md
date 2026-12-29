@@ -1,6 +1,6 @@
 # tmbr
 
-Plays one or more pitches, each with its harmonic overtone series.
+Plays one or more pitches, each with its harmonic overtone series, in stereo or mono.
 
     cargo install --path .
     tmbr                                               # A440 with 8 overtones
@@ -15,6 +15,8 @@ Plays one or more pitches, each with its harmonic overtone series.
     tmbr -p 220 -o 0 --fm-ratio 1.4 --fm-depth 4 --fm-decay 6 --decay 6 -d 6  # FM bell
     tmbr -p 110 -o 60 --cutoff 800 --resonance 5       # filtered, like a classic synthesizer
     tmbr -p 55 -o 100 --cutoff 3000 --cutoff-end 150 --resonance 4 -d 1  # synth "wow"
+    tmbr -p 220,277.18,329.63 --pitch-spread 1         # notes spread from left to right
+    tmbr -p 220 -o 20 --mono                           # same sound left and right
     tmbr --config chord.toml --volume 0.5              # options override the file
 
 See [Settings](docs/settings.md) for every option in detail and [Sounds](docs/sounds.md) for recipes: strings, bells, organs, drums and more.
@@ -39,6 +41,9 @@ cutoff = 0                       # Hz; filters out what is above it; 0 is no fil
 resonance = 0.7                  # boost at the cutoff; 0.7 is none
 cutoff-end = 300                 # Hz; with a cutoff above 0, the filter glides here from cutoff; leave out to hold it still
 cutoff-time = 1                  # seconds the glide takes; leave out for the whole duration
+mono = false                     # true plays the same sound left and right
+pitch-spread = 0.5               # stereo distance between the notes of a chord, 0 to 1
+overtone-spread = 0.5            # how far overtones move left and right, 0 to 1
 ```
 
 To set each overtone's level yourself, use `levels` instead of `overtones` and `rolloff`:
