@@ -1,0 +1,212 @@
+---
+name: 'tmbr as an instrument'
+type: architecture-spine
+purpose: build-substrate
+altitude: initiative
+paradigm: 'single-writer session with thin clients around a pure music core'
+scope: 'Live sessions in which an LLM plays tmbr and a person directs it'
+status: final
+created: '2026-12-29'
+updated: '2026-12-29'
+binds: [all]
+sources: ['AGENTS.md', 'src/']
+companions: []
+---
+
+# Architecture Spine — tmbr as an instrument
+
+## Design Paradigm
+
+One running session owns the music. Clients (the LLM through `tmbr` commands, the pedal, later MCP or a listener) only send it commands. The music core is pure: no audio, clock, files or sockets.
+
+| Layer | Modules |
+| --- | --- |
+| Clients | `cli`, `window`, `midi` |
+| Protocol | `command` |
+| Owner | `session` |
+| Pure core | `arrangement`, `notation`, `music` |
+| Audio | `engine`, `sound`, `additive`, `fm`, `subtractive`, `stereo`, `noise` |
+
+## Invariants & Rules
+
+```mermaid
+flowchart TD
+  cli --> command
+  window --> command
+  midi --> command
+  session --> command
+  session --> window
+  session --> midi
+  command --> arrangement
+  cli --> session
+  cli --> sound
+  session --> arrangement
+  session --> engine
+  arrangement --> notation
+  arrangement --> music
+  engine --> arrangement
+  engine --> sound
+  sound --> synth[additive, fm, subtractive, stereo, noise]
+```
+
+An arrow means "calls or uses"; there are no other dependencies between modules. `session` starts `window` and `midi` and gives them a channel to send commands on; they never call it. `command` holds only message types and the socket client; `session` serves them.
+
+### AD-1 — Only the session changes the music
+
+- **Binds:** all
+- **Prevents:** the pedal, the LLM and later clients overwriting each other
+- **Rule:** Every change is a `command` handled by `session`, one at a time in order of arrival, except that `stop` and the master volume never wait. The pedal and the window's keys run inside the session process but use the same commands. One session per user; a second one refuses to start.
+
+### AD-2 — Only the engine keeps time
+
+- **Binds:** `engine`, `session`, all clients
+- **Prevents:** clocks that drift apart
+- **Rule:** Time is the count of audio samples generated. Everyone else speaks in bars, numbered from 1 at `play`. Tempo and meter belong to the arrangement and change only on a bar line. Tempo is beats per minute, where a beat is the meter's lower number.
+
+### AD-3 — When a change lands
+
+- **Binds:** `command`, `session`, `engine`
+- **Prevents:** each client timing changes differently
+- **Rule:** Musical changes land on the next bar line by default, or `in N` bars: the current bar plus N, counted when the session receives the command, so `in 1` is the default. If the change can't be ready in time it moves to the following bar. The reply is sent once the bar is certain and names it; the bar then never moves. Changes for the same bar apply in order of arrival. `stop` and the master volume act at once.
+
+### AD-4 — Stopped means stopped
+
+- **Binds:** `session`, all clients
+- **Prevents:** a late LLM edit restarting music the user has stopped
+- **Rule:** A session starts stopped and empty. While stopped, edits and `undo` apply immediately and make no sound, and `in N` is refused. Only `play` starts sound, at bar 1; while playing it changes nothing. `stop` fades out and applies pending changes to the stopped music.
+
+### AD-5 — Edits are grouped, complete or refused
+
+- **Binds:** `command`, `session`, `arrangement`
+- **Prevents:** half-applied changes, and rewriting parts nobody asked to change
+- **Rule:** A command carries one or more edits that land on one bar. The group is checked against the music expected at that bar, including pending groups, and all of it applies or none. If a later command makes a pending group invalid, the whole group is dropped, and `status` and the window say so. An edit names what it changes and leaves the rest alone. An error says which edit failed and what would be accepted. `arrangement` defines the edits; `command` only carries them.
+
+### AD-6 — The session remembers, not the LLM
+
+- **Binds:** `session`, `arrangement`
+- **Prevents:** a good groove being lost
+- **Rule:** `undo` takes back the group that landed or was accepted last: cancelled if still pending, reversed on the next bar if it has landed. An undo is not itself a group, so pressing twice takes back two, also within one bar; there is no redo. The reply and the window name what was undone. `keep <name>` saves the music without pending changes and refuses a name in use. Loading a groove is an ordinary, undoable edit. Master volume, `play` and `stop` are not undone. The session saves the groove `last` after every landed group unless the music is empty, so a crash or lost audio device loses nothing.
+
+### AD-7 — One kind of layer
+
+- **Binds:** `arrangement`, `engine`
+- **Prevents:** separate models for background and loops
+- **Rule:** A layer is a name, a sound, a pattern, an octave, a level, a mute switch and what it follows: `chords` (default), `key`, or `none`. It holds its own copy of the sound's settings; the sound's name only picks the starting point, and an edit may change single settings. Ambient background is a layer with a long pattern and slow sound. Percussion is a layer that follows `none`: it has a pitch in Hz that every step plays, whatever the key. It exists only once asked for.
+
+### AD-8 — Notes are scale steps
+
+- **Binds:** `notation`, `music`, `arrangement`
+- **Prevents:** wrong notes by accident, and layers that ignore a key change
+- **Rule:** Steps count from 1; 8 is the octave of 1, and lower notes use the layer's octave. In a layer that follows `chords`, step `s` over chord `c` is scale step `c + s - 1`. In layers, `b` or `#` before a step shifts it by a semitone; with `strict` on, both are refused. Only `music` turns steps into Hz, from the key, mode, tuning and reference pitch: equal temperament at A = 440 by default.
+
+### AD-9 — Patterns use a subset of Tidal's mini-notation
+
+- **Binds:** `notation`, chord sequences, layers, saved grooves
+- **Prevents:** competing notations, and symbols that mislead an LLM that knows Tidal
+- **Rule:** One pattern spans one bar, split evenly by spaces. `~` rests; `_` holds the step or group before it, and inside `< >` holds it for another bar; `[ ]` groups; `,` inside `[ ]` plays together; `< >` takes the next entry each bar. Each means what it means in Tidal, except that `< >` starts at its first entry (AD-10). Steps from 1, `b` and `#` are tmbr's own (AD-8). Anything else is an error. Chord sequences use the same parser without `~`, `,`, `b` and `#`, and may start with several chords.
+
+### AD-10 — Where a loop starts
+
+- **Binds:** `arrangement`, `engine`
+- **Prevents:** loops entering halfway or slipping against each other
+- **Rule:** The arrangement stores the bar at which each pattern and chord sequence was set, and it begins there with its first entry. Setting it to what it already is, or changing anything else, keeps its place. Undo restores the earlier start bar. `play` sets every start to bar 1, also in the undo history. Loading a groove sets every start to its landing bar; grooves don't store start bars.
+
+### AD-11 — What rings on
+
+- **Binds:** `engine`
+- **Prevents:** clashing leftovers, and cuts in layers nobody changed
+- **Rule:** When an edit or undo changes key, chords, tuning, sound, pattern, pitch or octave, or removes a layer, notes of the affected layers fade at the bar line, and a note the pattern still holds there starts again with the new values. All other notes ring on, also when the sequence moves to its next chord: a note keeps the chord it started on.
+
+### AD-12 — The audio thread never waits
+
+- **Binds:** `engine`, `session`
+- **Prevents:** dropouts
+- **Rule:** The audio thread does no locking, allocation, file access, parsing or waiting. The engine is one endless `Source`, given to rodio once. Notes are built ahead on another thread, handed over ready to play, and returned to be freed. `engine` decides what is too heavy for real time; any group that would exceed it is refused.
+
+### AD-13 — One event, one `Tone`
+
+- **Binds:** `engine`, `sound`
+- **Prevents:** a second synthesis path, or chords that lose their stereo spread
+- **Rule:** Notes in a layer that start together and last equally long are one `Tone` with several pitches; others are separate `Tone`s. The layer supplies pitches, and the pattern the length, which includes the release; a sound never contains them. `Tone` follows the synthesis rules in `AGENTS.md`, unchanged.
+
+### AD-14 — The engine keeps the mix from clipping
+
+- **Binds:** `engine`
+- **Prevents:** clipping, and layers changing volume when another is added
+- **Rule:** Levels and mutes are plain gains that only `engine` applies, to a layer's mix, so they also act on ringing notes; they are never rescaled to fit. One limiter on the full mix, after the master volume, turns both channels down together. No sample exceeds 1.0, not even the first of a peak; rodio's `Limit` doesn't guarantee that.
+
+### AD-15 — One local protocol
+
+- **Binds:** `command`, all clients
+- **Prevents:** an interface with its own rules or private access
+- **Rule:** One JSON object per line over a Unix socket that only the user can open; one reply per command. Unknown fields are errors. `command` alone defines the socket's path. A socket nobody answers on is replaced. `status` returns the bar, the full arrangement and pending changes. No network port.
+
+### AD-16 — Single sounds stay as they are
+
+- **Binds:** `cli`, `sound`
+- **Prevents:** breaking today's command line and config files
+- **Rule:** `tmbr` without a subcommand plays one sound and exits, needing no session. [ADOPTED]
+
+### AD-17 — The keyboard does everything the pedal does
+
+- **Binds:** `window`, `midi`, `session`
+- **Prevents:** a control that needs hardware the user hasn't plugged in
+- **Rule:** `stop`, `undo` and volume up and down each have a key in the session's window and a `tmbr` command, and the window shows the keys. MIDI is optional: a session starts and runs the same without a device. No control exists only on MIDI.
+
+## Consistency Conventions
+
+| Concern | Convention |
+| --- | --- |
+| Names | Layers, sounds and grooves: lowercase letters, digits and hyphens |
+| Files | TOML in `~/.config/tmbr/sounds/` and `grooves/`; built-in sounds ship in the binary, and a user's file of the same name wins. Grooves store full sound settings |
+| Sounds | The existing option names, without `pitches`, `duration` and `volume` |
+| Errors | One plain sentence for the user, as today; never end a session over a bad command |
+| Guide for the LLM | `docs/playing.md`, also printed by `tmbr guide`; its examples are tested. It tells the LLM to change only what was asked |
+| Code rules | `AGENTS.md`, updated in the same commit when a step changes what it describes |
+
+## Stack
+
+| Name | Version |
+| --- | --- |
+| Rust | 1.88 or later, edition 2024 |
+| rodio | 0.23.0 |
+| clap | 4.6.10 |
+| serde | 1.0.230 |
+| toml | 1.2.3 |
+| serde_json (step 3) | 1.0.157 |
+| midir (step 5) | 0.11.2 |
+
+## Structural Seed
+
+`tmbr session` runs in the foreground in its own terminal window, on macOS or Linux, and shows the bar, key and layers. Its keys work only while that window has focus; a pedal that sends MIDI works from anywhere. Everything stays on one computer.
+
+```mermaid
+flowchart LR
+  person -- voice --> speech[speech to text] --> llm[LLM]
+  llm -- tmbr commands --> socket
+  socket --> session[tmbr session]
+  person -- pedal or keys --> session
+  session --> speakers
+```
+
+Build order; each step works by itself:
+
+1. Move `Tone` and its options from `main.rs` to `sound`. Nothing sounds different.
+2. `music`, `notation`, `arrangement`, `engine`: play an arrangement from a file, in the format grooves will use.
+3. `command`, `session`, `window`, `cli`: an LLM can play it, with keys for stop and volume.
+4. Undo, with its key, and saved grooves.
+5. `midi`: the same controls on a pedal.
+6. `noise` and percussion sounds.
+
+## Deferred
+
+| What | Why it can wait |
+| --- | --- |
+| MCP server | Another client of `command`; the socket already serves an LLM with a shell |
+| Listening to the guitar | Would be a client that sends commands or reports; blind for now |
+| Speech to text and hold-to-talk | Outside `tmbr`; the tool that types speech to the LLM must provide the hold key. Choose it before the first voice demo |
+| Music that evolves by itself | The user wants only requested changes |
+| Chord types outside the key, such as a major fifth in minor | Chord sequences stay in the key; layers can write `#` or `b` |
+| Swing, per-note loudness, more Tidal symbols | Additions to `notation` that change no rule above |
+| Windows | Not needed; only the socket would change |
+| Choice of terminal library for the window's keys | Local to `window` |
