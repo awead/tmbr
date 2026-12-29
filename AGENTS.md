@@ -51,5 +51,6 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 - Generate at the device's own sample rate; rodio's conversion distorts high partials.
 - Drop partials at or above `MAX_HZ` or half the sample rate, whichever is lower; above half the rate they would alias to wrong pitches.
 - Start playback through `start`, not rodio's `Player`, which garbles the first 12 ms on devices that don't run at 48000 Hz.
+- Give the device `stream_error` when opening it; without it, losing the device leaves `run` waiting forever.
 - Keep the `DRAIN` wait after playback; without it the last ~90 ms are cut off.
 - Keep the fade at both ends; without it the tone clicks.

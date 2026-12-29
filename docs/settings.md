@@ -61,6 +61,8 @@ Length in seconds, above 0. Fractions are fine.
 
 The sound always stops here, even if [`decay`](#decay) has not finished. A 10 ms fade at each end prevents clicks; sounds under 40 ms use a shorter one. For a slower start or end, use [`attack`](#attack) and [`release`](#release).
 
+If the audio device is lost while playing and there is no other to switch to, `tmbr` stops with an error and exit status 1.
+
 ## volume
 
 Peak level from 0 (silent) to 1 (the loudest possible without distortion).
