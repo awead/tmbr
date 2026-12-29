@@ -659,6 +659,17 @@ mod tests {
         }
     }
 
+    /// Modulators follow the pitch, not the partial. Each phase is read a quarter of the way through
+    /// a 200 Hz cycle, where it equals the depth.
+    #[test]
+    fn fm_modulates_every_overtone_at_the_same_rate() {
+        let tone = tone("-p 100 -o 2 --fm-ratio 2 --fm-depth 1", "").unwrap();
+        assert_eq!(tone.modulators.len(), 3);
+        for modulator in &tone.modulators {
+            assert!((modulator.phase(0.00125) - 1.0).abs() < 1e-9);
+        }
+    }
+
     /// The modulator peaks a quarter of the way through each cycle, here after 500.25 cycles, when
     /// the depth is down 30 dB. In the last second only the plain sine is left, at full volume.
     #[test]
