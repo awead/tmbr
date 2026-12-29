@@ -1,5 +1,6 @@
 mod additive;
 mod fm;
+mod stereo;
 mod subtractive;
 
 use additive::{Harmonics, Partial, Series};
@@ -11,6 +12,7 @@ use std::{
     error::Error, f64::consts::TAU, num::NonZero, path::PathBuf, sync::mpsc::Receiver,
     time::Duration,
 };
+use stereo::{Stereo, gains};
 use subtractive::Filter;
 
 /// Lowest pitch: about the limit of hearing, and keeps the partial count playable in real time.
@@ -121,6 +123,21 @@ struct Args {
     /// Seconds the filter takes to glide to cutoff-end [default: the whole duration]
     #[arg(long)]
     cutoff_time: Option<f64>,
+
+    /// Play the same sound left and right, without any stereo spread. --mono=false overrides the
+    /// config file [default: false]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    mono: Option<bool>,
+
+    /// How far apart the pitches of a chord are, the first on the left and the last on the right:
+    /// 0 = all in the center, 1 = as far as possible [default: 0.5]
+    #[arg(long)]
+    pitch_spread: Option<f64>,
+
+    /// How far overtones are moved left and right of their pitch, some to each side: 0 = not at
+    /// all, 1 = as far as possible [default: 0.5]
+    #[arg(long)]
+    overtone_spread: Option<f64>,
 }
 
 impl Args {
@@ -177,6 +194,9 @@ impl Args {
             resonance: self.resonance.or(file.resonance),
             cutoff_end: self.cutoff_end.or(file.cutoff_end),
             cutoff_time: self.cutoff_time.or(file.cutoff_time),
+            mono: self.mono.or(file.mono),
+            pitch_spread: self.pitch_spread.or(file.pitch_spread),
+            overtone_spread: self.overtone_spread.or(file.overtone_spread),
         })
     }
 }
@@ -197,17 +217,21 @@ struct Tone {
     partials: Vec<Partial>,
     /// The FM modulator of each partial, in the same order.
     modulators: Vec<Modulator>,
+    /// The left and right gain of each partial, in the same order.
+    gains: Vec<[f64; 2]>,
     /// The filter that the sum of the partials goes through, if any.
     filter: Option<Filter>,
-    /// Index of the next sample.
+    /// The right sample, while it waits for the left one to be played.
+    right: Option<rodio::Sample>,
+    /// Index of the next pair of left and right samples.
     position: u64,
-    /// Total number of samples.
+    /// Total number of pairs.
     length: u64,
     /// Seconds to swell up to full volume.
     attack: f64,
     /// Seconds to fade out at the end.
     release: f64,
-    /// Samples per second.
+    /// Pairs of samples per second.
     rate: SampleRate,
 }
 
@@ -217,8 +241,8 @@ impl Tone {
     /// `rate` should be the device's own, because rodio's rate conversion distorts high partials.
     ///
     /// Partials at or above [`max_hz`] are dropped. Amplitudes are then scaled to add up to the
-    /// volume, so the mix can never clip. FM only shifts phases, so it doesn't change that, and the filter
-    /// keeps to the volume itself.
+    /// volume in the louder channel, so the mix can never clip. FM only shifts phases, so it doesn't
+    /// change that, and the filter keeps to the volume itself.
     ///
     /// # Errors
     ///
@@ -228,6 +252,7 @@ impl Tone {
         let args = args.merge(file)?;
         let series = Series::new(&args)?;
         let fm = Fm::new(&args)?;
+        let mut stereo = Stereo::new(&args)?;
         let volume = args.volume.unwrap_or(0.3);
         let duration = args.duration.unwrap_or(2.0);
         let filter = Filter::new(&args, volume, duration, rate)?;
@@ -254,16 +279,26 @@ impl Tone {
             return Err("release must be 0 or greater".into());
         }
 
-        let (mut partials, modulators): (Vec<_>, Vec<_>) = pitches
-            .iter()
-            .flat_map(|&pitch| {
-                let fm = &fm;
-                series
-                    .partials(pitch, max_hz)
-                    .map(move |partial| (partial, fm.modulator(pitch, partial.0, max_hz)))
-            })
-            .unzip();
-        let total: f64 = partials.iter().map(|&(_, amplitude, _)| amplitude).sum();
+        let (mut partials, mut modulators, mut sides) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut left, mut right) = (0.0, 0.0);
+        for (i, &pitch) in pitches.iter().enumerate() {
+            let pitch_place = stereo.pitch_place(i, pitches.len());
+            for partial in series.partials(pitch, max_hz) {
+                let (hz, amplitude, _) = partial;
+                let place = if hz > pitch {
+                    stereo.overtone_place(pitch_place, amplitude)
+                } else {
+                    pitch_place
+                };
+                let side = gains(place);
+                left += amplitude * side[0];
+                right += amplitude * side[1];
+                partials.push(partial);
+                modulators.push(fm.modulator(pitch, hz, max_hz));
+                sides.push(side);
+            }
+        }
+        let total = f64::max(left, right);
         if !(total.is_finite() && total > 0.0) {
             return Err(format!(
                 "nothing to play: at least one partial below {max_hz} Hz needs a level above 0"
@@ -276,7 +311,9 @@ impl Tone {
         Ok(Self {
             partials,
             modulators,
+            gains: sides,
             filter,
+            right: None,
             position: 0,
             length: (duration * f64::from(rate.get())).ceil() as u64,
             attack,
@@ -305,8 +342,13 @@ impl Iterator for Tone {
 
     /// Returns the next sample, the filtered sum of all partials, or `None` at the end.
     ///
+    /// Left and right samples take turns, as rodio expects, and each pair is computed together.
+    ///
     /// The envelope comes after the filter, whose ringing would otherwise end in a click.
     fn next(&mut self) -> Option<Self::Item> {
+        if let Some(right) = self.right.take() {
+            return Some(right);
+        }
         if self.position >= self.length {
             return None;
         }
@@ -314,20 +356,20 @@ impl Iterator for Tone {
         let envelope = self.envelope();
         self.position += 1;
 
-        let sum: f64 = self
-            .partials
-            .iter()
-            .zip(&self.modulators)
-            .map(|(&(hz, amplitude, decay_rate), modulator)| {
-                let phase = TAU * hz * secs + modulator.phase(secs);
-                amplitude * (-decay_rate * secs).exp() * phase.sin()
-            })
-            .sum();
-        let wave = match &mut self.filter {
-            Some(filter) => filter.apply(sum, secs),
-            None => sum,
-        };
-        Some((wave * envelope) as rodio::Sample)
+        let mut wave = [0.0; 2];
+        let partials = self.partials.iter().zip(&self.modulators).zip(&self.gains);
+        for ((&(hz, amplitude, decay_rate), modulator), gains) in partials {
+            let phase = TAU * hz * secs + modulator.phase(secs);
+            let sample = amplitude * (-decay_rate * secs).exp() * phase.sin();
+            wave[0] += sample * gains[0];
+            wave[1] += sample * gains[1];
+        }
+        if let Some(filter) = &mut self.filter {
+            wave = filter.apply(wave, secs);
+        }
+        let [left, right] = wave.map(|sample| (sample * envelope) as rodio::Sample);
+        self.right = Some(right);
+        Some(left)
     }
 }
 
@@ -337,9 +379,9 @@ impl Source for Tone {
         None
     }
 
-    /// Returns 1: the tone is mono, and rodio copies it to the left and right speakers.
+    /// Returns 2, also for mono, where both channels are the same.
     fn channels(&self) -> ChannelCount {
-        NonZero::<u16>::MIN
+        const { NonZero::new(2).unwrap() }
     }
 
     /// Returns the rate the tone was built for.
@@ -374,13 +416,14 @@ fn start(tone: Tone, mixer: &Mixer) -> Receiver<()> {
 
 /// Reads the options, plays the tone on the default audio device and waits for it to finish.
 ///
-/// The wait also ends if rodio drops the tone early, since there is nothing left to hear.
+/// The wait also ends if rodio drops the tone early, since there is nothing left to hear. A device
+/// with one channel gets mono, because rodio would play only the left side of a stereo sound.
 ///
 /// # Errors
 ///
 /// Fails if the config file cannot be read, an option is invalid, or no audio device opens.
 fn run() -> Result<(), Box<dyn Error>> {
-    let args = Args::parse();
+    let mut args = Args::parse();
     let file = match &args.config {
         Some(path) => {
             let text = std::fs::read_to_string(path)
@@ -392,6 +435,9 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let mut sink = rodio::DeviceSinkBuilder::open_default_sink()?;
     sink.log_on_drop(false);
+    if sink.config().channel_count().get() == 1 {
+        args.mono = Some(true);
+    }
     let tone = Tone::new(args, file, sink.config().sample_rate())?;
     let _ = start(tone, sink.mixer()).recv();
     std::thread::sleep(DRAIN);
@@ -412,12 +458,10 @@ mod tests {
     }
 
     /// Returns the loudest sample in the 20 ms starting at `secs`.
-    fn peak(samples: &[rodio::Sample], secs: f64) -> f64 {
+    fn peak(samples: &[f64], secs: f64) -> f64 {
         let from = (secs * f64::from(RATE)) as usize;
         let window = &samples[from..from + RATE as usize / 50];
-        window
-            .iter()
-            .fold(0.0, |max, &s| max.max(f64::from(s).abs()))
+        window.iter().fold(0.0, |max, s| max.max(s.abs()))
     }
 
     /// Returns the amplitude of the sine wave at `hz` in one second of samples, whatever its phase.
@@ -430,6 +474,11 @@ mod tests {
             y += s * cos;
         }
         2.0 * x.hypot(y) / rate
+    }
+
+    /// Returns the left channel of a tone.
+    fn left(tone: Tone) -> Vec<f64> {
+        tone.step_by(2).map(f64::from).collect()
     }
 
     /// Builds a tone from command line options and the text of a config file.
@@ -475,7 +524,7 @@ mod tests {
     /// Levels set each amplitude, unless the command line asks for the formula with `-o` or `-r`.
     #[test]
     fn custom_levels_replace_the_formula() {
-        let file = "volume = 1\nlevels = [2, 0, 6]";
+        let file = "volume = 1\nmono = true\nlevels = [2, 0, 6]";
         let partials = |cli| tone(cli, file).unwrap().partials;
         assert_eq!(
             partials("-p 100"),
@@ -508,7 +557,7 @@ mod tests {
     #[test]
     fn higher_partials_decay_faster() {
         let level = |cli: &str, secs: f64| {
-            let samples: Vec<_> = tone(cli, "decay = 1").unwrap().collect();
+            let samples = left(tone(cli, "decay = 1\nmono = true").unwrap());
             peak(&samples, secs)
         };
         assert!((level("-v 1 --ratios 1", 0.5) - 0.0316).abs() < 0.001);
@@ -523,7 +572,7 @@ mod tests {
     #[test]
     fn ratios_set_exact_frequencies() {
         let partials = |cli, file| tone(cli, file).unwrap().partials;
-        let bell = "volume = 1\npitches = [100]\nratios = [2, 0.5, 1]";
+        let bell = "volume = 1\nmono = true\npitches = [100]\nratios = [2, 0.5, 1]";
         let expected = [
             (200.0, 0.5 / 3.5, 0.0),
             (50.0, 2.0 / 3.5, 0.0),
@@ -626,13 +675,18 @@ mod tests {
         assert_eq!(partials[0].1, partials[1].1);
     }
 
-    /// A chord never goes above the volume, and lasts exactly as long as asked.
+    /// A chord never goes above the volume, and lasts exactly as long as asked. Neither does a sound
+    /// that is much louder on one side, where the louder side reaches the volume.
     #[test]
     fn stays_within_volume_and_duration() {
         let samples: Vec<_> = tone("-p 220,277,330 -v 0.5 -d 0.5", "").unwrap().collect();
-        assert_eq!(samples.len(), RATE as usize / 2);
+        assert_eq!(samples.len(), RATE as usize);
         assert!(samples.iter().all(|s| s.abs() <= 0.5));
         assert!(samples.iter().any(|s| s.abs() > 0.1));
+
+        let lopsided = tone("-p 220 --ratios 2 -v 0.5", "").unwrap();
+        let loudest = lopsided.fold(0.0, |max, s| s.abs().max(max));
+        assert!((loudest - 0.5).abs() < 0.001);
     }
 
     /// Of 9 harmonics of 10000 Hz, only the first two are below the limit.
@@ -644,7 +698,7 @@ mod tests {
     /// A 5 ms sound is shorter than the two normal fades, but still starts and ends quietly.
     #[test]
     fn short_sounds_reach_full_volume() {
-        let samples: Vec<_> = tone("-o 0 -v 1 -d 0.005", "").unwrap().collect();
+        let samples = left(tone("-o 0 -v 1 -d 0.005", "").unwrap());
         assert!(samples.iter().any(|&s| s > 0.99));
         assert!(samples[0] == 0.0 && samples[samples.len() - 1].abs() < 0.05);
     }
@@ -653,7 +707,7 @@ mod tests {
     #[test]
     fn attack_and_release_shape_the_volume() {
         let file = "attack = 1\nrelease = 2";
-        let samples: Vec<_> = tone("-o 0 -v 1 -d 4", file).unwrap().collect();
+        let samples = left(tone("-o 0 -v 1 -d 4", file).unwrap());
         let level = |secs| peak(&samples, secs);
         assert!(level(0.0) < 0.03);
         assert!((level(0.5) - 0.51).abs() < 0.02);
@@ -662,21 +716,27 @@ mod tests {
         assert!(level(3.98) < 0.02);
     }
 
-    /// Stands in for a stereo device by reading up to one second from the mixer.
+    /// Stands in for a device by reading up to one second from the mixer.
+    ///
+    /// The left and right channels go to the first two outputs, and any others stay silent.
     #[test]
     fn device_gets_exactly_what_was_generated() {
-        for hz in [44_100, 48_000, 96_000] {
+        for (hz, outputs) in [(44_100, 2), (48_000, 2), (96_000, 2), (44_100, 4)] {
             let make = || {
                 let args = Args::parse_from(["tmbr", "-d", "0.1"]);
                 Tone::new(args, Args::default(), rate(hz)).unwrap()
             };
-            let (mixer, output) = rodio::mixer::mixer(NonZero::new(2).unwrap(), rate(hz));
+            let (mixer, output) = rodio::mixer::mixer(NonZero::new(outputs).unwrap(), rate(hz));
             let ended = start(make(), &mixer);
             assert!(ended.try_recv().is_err());
-            let sent: Vec<_> = output.take(2 * hz as usize).collect();
+            let sent: Vec<_> = output.take(usize::from(outputs) * hz as usize).collect();
             assert!(ended.try_recv().is_ok());
 
-            let expected: Vec<_> = make().flat_map(|s| [s, s]).collect();
+            let mut expected = Vec::new();
+            for pair in make().collect::<Vec<_>>().chunks(2) {
+                expected.extend_from_slice(pair);
+                expected.resize(expected.len() + usize::from(outputs) - 2, 0.0);
+            }
             assert!(sent.starts_with(&expected), "{hz}");
             assert!(sent[expected.len()..].iter().all(|&s| s == 0.0));
         }
@@ -695,7 +755,7 @@ mod tests {
         assert_eq!(at(96_000).partials.len(), 3);
         for hz in [44_100, 96_000] {
             assert_eq!(at(hz).sample_rate().get(), hz);
-            let samples: Vec<_> = at(hz).map(f64::from).collect();
+            let samples = left(at(hz));
             assert_eq!(samples.len(), hz as usize);
             assert!(level(&samples, 7500.0) > 0.1 && level(&samples, 7600.0) < 0.001);
         }
@@ -708,7 +768,7 @@ mod tests {
     fn fm_adds_sidebands() {
         let file = "fm-ratio = 1.4\nfm-depth = 9";
         let tone = tone("-p 1000 -o 0 -v 1 -d 1 --fm-depth 1", file).unwrap();
-        let samples: Vec<_> = tone.map(f64::from).collect();
+        let samples = left(tone);
         for (hz, expected) in [
             (1000.0, 0.765),
             (2400.0, 0.440),
@@ -739,7 +799,7 @@ mod tests {
         let phase = make().modulators[0].phase(0.50025);
         assert!((phase - 4.0 * 0.0316).abs() < 0.001);
 
-        let samples: Vec<_> = make().map(f64::from).collect();
+        let samples = left(make());
         let second = RATE as usize;
         assert!(level(&samples[..second], 2000.0) > 0.05);
         let end = &samples[second..2 * second];
@@ -750,7 +810,7 @@ mod tests {
     #[test]
     fn fm_depth_is_limited_to_prevent_aliasing() {
         let tone = tone("-p 5000 -o 0 -v 1 -d 1 --fm-depth 50", "").unwrap();
-        let samples: Vec<_> = tone.map(f64::from).collect();
+        let samples = left(tone);
         assert!(level(&samples, 10_000.0) > 0.3);
         assert!(level(&samples, 23_000.0) < 0.001);
         assert!(level(&samples, 18_000.0) < 0.001);
@@ -758,9 +818,9 @@ mod tests {
 
     /// Returns one second of a sound, starting after 1 second so that the filter has settled.
     fn settled(cli: &str) -> Vec<f64> {
-        let samples = tone(&format!("{cli} -d 2.1"), "cutoff = 2000").unwrap();
+        let samples = left(tone(&format!("{cli} --mono -d 2.1"), "cutoff = 2000").unwrap());
         let second = RATE as usize;
-        samples.map(f64::from).skip(second).take(second).collect()
+        samples[second..2 * second].to_vec()
     }
 
     /// The filter multiplies the level at the cutoff by the resonance, and an octave above it with
@@ -808,7 +868,7 @@ mod tests {
             ),
         ] {
             let cli = format!("-p 1000 -o 0 -v 1 {cli}");
-            let samples: Vec<_> = tone(&cli, file).unwrap().collect();
+            let samples = left(tone(&cli, file).unwrap());
             for (secs, expected) in times.into_iter().zip([0.94, 0.5, 0.06, 0.06]) {
                 let peak = peak(&samples, secs);
                 assert!((peak - expected).abs() < 0.03, "{cli} at {secs}: {peak}");
@@ -821,13 +881,92 @@ mod tests {
     fn resonance_stays_within_the_volume() {
         for volume in [0.0, 0.5] {
             let cli = format!("-p 1000 -o 0 -v {volume} --cutoff 1000 --resonance 20 -d 2");
-            let samples: Vec<_> = tone(&cli, "").unwrap().map(f64::from).collect();
+            let samples = left(tone(&cli, "").unwrap());
             assert!(samples.iter().all(|s| s.abs() <= volume + 1e-6));
             assert!(
                 (level(&samples[RATE as usize / 2..][..RATE as usize], 1000.0) - volume).abs()
                     < 0.001
             );
         }
+    }
+
+    /// Returns one second of the left and the right channel, without the fades at the ends.
+    fn sides(cli: &str, file: &str) -> [Vec<f64>; 2] {
+        let samples: Vec<_> = tone(&format!("{cli} -d 1.1"), file).unwrap().collect();
+        [0, 1].map(|side| {
+            let channel = samples.iter().skip(side).step_by(2);
+            let steady = channel.skip(RATE as usize / 20).take(RATE as usize);
+            steady.map(|&s| f64::from(s)).collect()
+        })
+    }
+
+    /// Fully spread, the outer pitches are on one side each, and the middle one is on both.
+    ///
+    /// Either side then has the level sqrt(2) + 1 before scaling, and the scaled levels add up to
+    /// the volume.
+    #[test]
+    fn pitch_spread_places_pitches_from_left_to_right() {
+        let chord = "-p 200,300,500 -o 0 -v 1";
+        let [left, right] = sides(chord, "pitch-spread = 1");
+        let (outer, middle) = (2f64.sqrt() / (2f64.sqrt() + 1.0), 1.0 / (2f64.sqrt() + 1.0));
+        for (hz, expected) in [
+            (200.0, [outer, 0.0]),
+            (300.0, [middle; 2]),
+            (500.0, [0.0, outer]),
+        ] {
+            assert!((level(&left, hz) - expected[0]).abs() < 0.001, "{hz} left");
+            assert!(
+                (level(&right, hz) - expected[1]).abs() < 0.001,
+                "{hz} right"
+            );
+        }
+        let [left, right] = sides(&format!("{chord} --pitch-spread 0"), "pitch-spread = 1");
+        assert_eq!(left, right);
+    }
+
+    /// The pitch and what is below it stay in the center. Of the overtones, the first goes right and
+    /// the next two left to balance it. The silent one doesn't count.
+    #[test]
+    fn overtone_spread_balances_the_sides() {
+        let cli = "-p 200 --ratios 0.5,1,2,3,4,5 -l 1,1,0.9,0,0.5,0.4 --overtone-spread 1";
+        let [left, right] = sides(cli, "");
+        for hz in [100.0, 200.0] {
+            assert!((level(&left, hz) - level(&right, hz)).abs() < 0.001, "{hz}");
+        }
+        assert!(level(&left, 400.0) < 0.001 && level(&right, 400.0) > 0.05);
+        for hz in [800.0, 1000.0] {
+            assert!(level(&left, hz) > 0.02 && level(&right, hz) < 0.001, "{hz}");
+        }
+    }
+
+    /// The sides differ unless mono is on, and the command line can turn it on or off.
+    #[test]
+    fn mono_makes_both_sides_equal() {
+        let same = |cli, file| {
+            let [left, right] = sides(cli, file);
+            left == right
+        };
+        assert!(!same("", ""));
+        assert!(same("--mono", "pitch-spread = 1\novertone-spread = 1"));
+        assert!(same("-p 220,330 --cutoff 500", "mono = true"));
+        assert!(!same("--mono=false", "mono = true"));
+    }
+
+    /// Only the right side is boosted, but both are turned down by the same factor.
+    ///
+    /// The left pitch is far below the cutoff, so without the limit it would play at full volume.
+    #[test]
+    fn resonance_limit_keeps_the_balance() {
+        let cli = "-p 50,1000 -o 0 -v 1 --pitch-spread 1 --cutoff 1000 --resonance 10";
+        let samples: Vec<_> = tone(&format!("{cli} -d 2.1"), "").unwrap().collect();
+        assert!(samples.iter().all(|s| s.abs() <= 1.0 + 1e-6));
+        let second = 2 * RATE as usize;
+        let side = |side: usize| -> Vec<f64> {
+            let channel = samples[second..2 * second].iter().skip(side).step_by(2);
+            channel.map(|&s| f64::from(s)).collect()
+        };
+        assert!((level(&side(0), 50.0) - 0.1).abs() < 0.002);
+        assert!((level(&side(1), 1000.0) - 1.0).abs() < 0.002);
     }
 
     /// Covers values outside the range of each option, infinity, NaN and an empty list.
@@ -866,6 +1005,10 @@ mod tests {
             "--cutoff 500 --cutoff-end 0",
             "--cutoff-time 0",
             "--cutoff-time inf",
+            "--pitch-spread 1.1",
+            "--pitch-spread NaN",
+            "--overtone-spread=-0.1",
+            "--overtone-spread NaN",
         ] {
             assert!(tone(cli, "").is_err(), "{cli}");
         }

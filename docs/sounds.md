@@ -10,6 +10,7 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 4. **Fine tune** with `levels` when the formula is not close enough.
 5. **Or let FM make the overtones.** Use `-o 0` with `fm-ratio` and `fm-depth` for electric and metallic sounds, and `fm-decay` to mellow them as they ring.
 6. **Too bright or too plain?** Add `cutoff` to take the top off any sound, `resonance` to make it nasal, and `cutoff-end` to make it move.
+7. **Wide or narrow?** Sounds are stereo. Raise `overtone-spread` for a wider note and `pitch-spread` for a wider chord, or use `mono` for none of it.
 
 ## Basic waves
 
@@ -88,6 +89,14 @@ Move the filter with `cutoff-end` and the sound changes as it plays:
 
 Filtering makes these quieter than unfiltered sounds, so raise `volume` if needed.
 
+## Wide sounds
+
+    tmbr -p 110 -o 40 --overtone-spread 1 -a 0.5 --release 1 -d 5                                    # string section across the room
+    tmbr -p 130.81,164.81,196,261.63 -o 15 --decay 4 --pitch-spread 1 --overtone-spread 0.2 -d 4     # harp, low strings on the left
+    tmbr -p 220,220.7 -o 15 --pitch-spread 1 --overtone-spread 0 -d 6                                # detuned pair, one on each side
+
+The detuned pair hardly pulses on headphones, because the two notes only meet in your head. Add `--mono` to hear the difference.
+
 ## Chords and textures
 
     tmbr -p 220,277.18,329.63 -o 12 --decay 4 -d 4                      # plucked A major
@@ -106,8 +115,8 @@ Filtering makes these quieter than unfiltered sounds, so raise `volume` if neede
 
 **Tuning by ear.** A pure fifth has a frequency ratio of exactly 3 to 2. The piano's fifth is slightly narrow, so its overtones pulse slowly:
 
-    tmbr -p 220,330 -o 10 -d 6                                # pure
-    tmbr -p 220,329.63 -o 10 -d 6                             # piano tuning
+    tmbr -p 220,330 -o 10 --mono -d 6                         # pure
+    tmbr -p 220,329.63 -o 10 --mono -d 6                      # piano tuning
 
 **Pure and tempered chords.** The notes of a pure major chord are all harmonics of one low note. For this A major chord they are harmonics 4, 6 and 10 of 55 Hz. Equal temperament, the usual piano tuning, moves them slightly so that every key is equally in tune:
 
@@ -117,10 +126,10 @@ Filtering makes these quieter than unfiltered sounds, so raise `volume` if neede
 | E4 | 330 Hz | 329.63 Hz | 2 cents flat |
 | C♯5 | 550 Hz | 554.37 Hz | 14 cents sharp |
 
-    tmbr -p 220,330,550 -o 12 -a 0.3 --release 0.5 -d 5         # pure
-    tmbr -p 220,329.63,554.37 -o 12 -a 0.3 --release 0.5 -d 5   # equal temperament
+    tmbr -p 220,330,550 -o 12 --mono -a 0.3 --release 0.5 -d 5         # pure
+    tmbr -p 220,329.63,554.37 -o 12 --mono -a 0.3 --release 0.5 -d 5   # equal temperament
 
-The pure chord holds still because the notes' overtones line up exactly. In the tempered one they nearly meet and pulse against each other: about 9 times a second between A and C♯ (1100 and 1108.7 Hz), and a little under once a second between A and E (660 and 659.3 Hz). With `-o 0` there are no overtones to clash, and the two sound almost the same.
+The pure chord holds still because the notes' overtones line up exactly. In the tempered one they nearly meet and pulse against each other: about 9 times a second between A and C♯ (1100 and 1108.7 Hz), and a little under once a second between A and E (660 and 659.3 Hz). With `-o 0` there are no overtones to clash, and the two sound almost the same. These examples use `--mono` because stereo puts the notes partly in different ears, which weakens the pulsing.
 
 The C♯ is an octave higher than in a close chord for a reason. In `-p 220,275,330` the notes are only 55 Hz apart, too close for the ear to separate this low, so even the pure chord flutters 55 times a second.
 

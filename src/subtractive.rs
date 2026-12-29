@@ -22,8 +22,8 @@ pub struct Filter {
     rate: f64,
     /// How strongly the loop is damped: 1 / resonance.
     damping: f64,
-    /// Memory of the two integrators.
-    state: [f64; 2],
+    /// Memory of the two integrators, for the left and the right channel.
+    state: [[f64; 2]; 2],
     /// Loudest that the output may be.
     volume: f64,
     /// Highest output so far as a multiple of the volume, but at least 1.
@@ -75,7 +75,7 @@ impl Filter {
             glide_secs,
             rate: f64::from(rate.get()),
             damping: 1.0 / resonance,
-            state: [0.0; 2],
+            state: [[0.0; 2]; 2],
             volume,
             excess: 1.0,
         }))
@@ -89,19 +89,24 @@ impl Filter {
         (PI * hz / self.rate).tan()
     }
 
-    /// Filters the next sample, the one at `secs`.
+    /// Filters the next left and right sample, the ones at `secs`.
     ///
     /// Resonance can raise the wave above the volume. If it does, the output is turned down to fit
-    /// and stays down, so it can't clip and doesn't pump. A volume of 0 makes the division NaN,
-    /// which `max` ignores.
-    pub fn apply(&mut self, input: f64, secs: f64) -> f64 {
+    /// and stays down, so it can't clip and doesn't pump. Both channels are turned down
+    /// together, so the sound doesn't move sideways. A volume of 0 makes the division NaN, which
+    /// `max` ignores.
+    pub fn apply(&mut self, mut wave: [f64; 2], secs: f64) -> [f64; 2] {
         let step = self.step(secs);
-        let [band_state, low_state] = self.state;
-        let band = (band_state + step * (input - low_state)) / (1.0 + step * (step + self.damping));
-        let low = low_state + step * band;
-        self.state = [2.0 * band - band_state, 2.0 * low - low_state];
+        for (sample, state) in wave.iter_mut().zip(&mut self.state) {
+            let [band_state, low_state] = *state;
+            let band =
+                (band_state + step * (*sample - low_state)) / (1.0 + step * (step + self.damping));
+            let low = low_state + step * band;
+            *state = [2.0 * band - band_state, 2.0 * low - low_state];
 
-        self.excess = self.excess.max(low.abs() / self.volume);
-        low / self.excess
+            self.excess = self.excess.max(low.abs() / self.volume);
+            *sample = low;
+        }
+        wave.map(|sample| sample / self.excess)
     }
 }

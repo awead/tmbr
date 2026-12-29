@@ -23,6 +23,9 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`resonance`](#resonance) | | 0.7 | How much the filter boosts its cutoff |
 | [`cutoff-end`](#cutoff-end) | | | Where the filter glides to |
 | [`cutoff-time`](#cutoff-time) | | `duration` | How long the glide takes |
+| [`mono`](#mono) | | false | Same sound left and right |
+| [`pitch-spread`](#pitch-spread) | | 0.5 | How far apart the notes of a chord are |
+| [`overtone-spread`](#overtone-spread) | | 0.5 | How far overtones are moved left and right |
 | [`config`](#config-file) | `-c` | | Config file to read (command line only) |
 
 A few terms:
@@ -38,7 +41,9 @@ The fundamentals in Hz, comma separated. They all play at once, and every other 
 
     tmbr -p 440                      # one note, A4
     tmbr -p 261.63,329.63,392        # C major chord
-    tmbr -p 220,222                  # slightly out of tune, so it pulses twice a second
+    tmbr -p 220,222 --mono           # slightly out of tune, so it pulses twice a second
+
+In stereo they are placed from left to right in the order you give them: see [`pitch-spread`](#pitch-spread).
 
 Each must be at least 20 Hz and below 24000 Hz, or below half your audio device's sample rate if that is lower (22050 Hz on a 44100 Hz device). Notes from middle C up:
 
@@ -62,7 +67,7 @@ Peak level from 0 (silent) to 1 (the loudest possible without distortion).
 
     tmbr -v 0.1
 
-This caps the whole mix. Adding pitches or overtones never distorts, but each one gets quieter to make room, so a rich sound can seem quieter than a plain one at the same volume.
+This caps the whole mix, in the left and the right channel alike. Adding pitches or overtones never distorts, but each one gets quieter to make room, so a rich sound can seem quieter than a plain one at the same volume.
 
 ## overtones
 
@@ -297,6 +302,55 @@ Seconds the filter takes to glide to [`cutoff-end`](#cutoff-end). Without this s
     tmbr -p 55 -o 100 --cutoff 3000 --cutoff-end 150 --cutoff-time 4 --resonance 4 -d 5       # slow sweep
 
 Any value above 0 works, and it can be combined with every other setting. If it is longer than the duration, the sound stops before the glide ends. Avoid values under about 0.02 seconds: the glide is then over before you can hear it.
+
+## mono
+
+The sound is stereo unless you turn this on. Mono plays exactly the same sound left and right, so everything seems to come from the middle.
+
+    tmbr -p 220 -o 20 --mono
+    tmbr -p 220,277.18,329.63 --mono
+
+It takes `true` or `false`. On the command line `--mono` means true, and `--mono=false` (with the equals sign) turns stereo back on when the config file has `mono = true`. It can be combined with every other setting, but [`pitch-spread`](#pitch-spread) and [`overtone-spread`](#overtone-spread) then do nothing.
+
+- Use it to hear notes pulse against each other, as when tuning by ear. In stereo they are partly in different ears, so the pulsing is weaker.
+- An audio device with only one channel always gets mono.
+
+## pitch-spread
+
+How far apart the notes of a chord are in stereo. The first pitch is on the left, the last on the right, and the others evenly between them, in the order you list them.
+
+| Value | Character |
+|---|---|
+| 0 | All notes in the center |
+| 0.5 | Clearly apart, but every note is in both speakers |
+| 1 | The first note only on the left, the last only on the right |
+
+    tmbr -p 220,277.18,329.63 --pitch-spread 1
+    tmbr -p 277.18,220,329.63 --pitch-spread 1     # lowest note in the center
+
+Any value from 0 to 1 works, and it can be combined with every other setting. It does nothing with a single pitch, which is always in the center, or with [`mono`](#mono).
+
+- Only the loudness differs between left and right, so the notes stay exactly in tune.
+- Avoid values near 1 with only two notes on headphones, unless you want one note in each ear.
+
+## overtone-spread
+
+How far overtones are moved left and right of their pitch, which makes even a single note sound wide. The pitch itself, and any partial below it, stays in place. Each overtone goes to the side that has been quieter so far, so the two sides stay about equally loud.
+
+| Value | Character |
+|---|---|
+| 0 | Every overtone in the same place as its pitch |
+| 0.5 | Wide, but every overtone of a single note is in both speakers |
+| 1 | Each overtone of a single note is in one speaker only |
+
+    tmbr -p 110 -o 30 --overtone-spread 0
+    tmbr -p 110 -o 30 --overtone-spread 1
+
+Any value from 0 to 1 works, and it can be combined with every other setting. It does nothing with [`mono`](#mono).
+
+- It needs overtones to move. With `-o 0` a single note sounds the same left and right, even with FM, because the frequencies FM adds stay with the partial they come from.
+- Avoid high values with only one or two overtones: there is nothing to balance the first one, so the sound leans to one side.
+- It adds to [`pitch-spread`](#pitch-spread), but nothing moves further than fully left or right.
 
 ## Config file
 
