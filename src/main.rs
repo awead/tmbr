@@ -80,11 +80,16 @@ struct Args {
         conflicts_with_all = ["overtones", "harmonics", "inharmonicity"]
     )]
     ratios: Option<Vec<f64>>,
+
+    /// Seconds for the fundamental to ring out to silence (-60 dB); a partial at n times the pitch
+    /// takes 1/n as long. 0 = steady tone [default: 0]
+    #[arg(long)]
+    decay: Option<f64>,
 }
 
 struct Tone {
-    /// (frequency in Hz, amplitude)
-    partials: Vec<(f64, f64)>,
+    /// (frequency in Hz, starting amplitude, exponential decay rate per second)
+    partials: Vec<(f64, f64, f64)>,
     position: u64,
     length: u64,
 }
@@ -117,6 +122,7 @@ impl Tone {
         let volume = args.volume.or(file.volume).unwrap_or(0.3);
         let duration = args.duration.or(file.duration).unwrap_or(2.0);
         let rolloff = args.rolloff.or(file.rolloff).unwrap_or(1.0);
+        let decay = args.decay.or(file.decay).unwrap_or(0.0);
         let harmonics = args.harmonics.or(file.harmonics).unwrap_or(Harmonics::All);
         let inharmonicity = match ratios {
             Some(_) => 0.0,
@@ -138,6 +144,15 @@ impl Tone {
         if !(rolloff.is_finite() && rolloff >= 0.0) {
             return Err("rolloff must be 0 or greater".into());
         }
+        if !(decay.is_finite() && decay >= 0.0) {
+            return Err("decay must be 0 or greater".into());
+        }
+        // -60 dB is a thousandth of the starting amplitude.
+        let decay_rate = if decay > 0.0 {
+            1000f64.ln() / decay
+        } else {
+            0.0
+        };
 
         if !(inharmonicity.is_finite() && inharmonicity >= 0.0) {
             return Err("inharmonicity must be 0 or greater".into());
@@ -180,21 +195,22 @@ impl Tone {
                         // Stiff string formula, scaled to keep the fundamental on pitch.
                         let stretch =
                             ((1.0 + inharmonicity * n * n) / (1.0 + inharmonicity)).sqrt();
-                        (hz * n * stretch, level)
+                        let ratio = n * stretch;
+                        (hz * ratio, level, decay_rate * ratio)
                     })
                     // A series only rises, so stop at the first one; ratios can be in any order.
-                    .take_while(move |&(hz, _)| ratios.is_some() || hz < nyquist)
-                    .filter(move |&(hz, _)| hz < nyquist)
+                    .take_while(move |&(hz, ..)| ratios.is_some() || hz < nyquist)
+                    .filter(move |&(hz, ..)| hz < nyquist)
             })
             .collect();
         // Scale so the sum of all partials can never exceed `volume` and clip.
-        let total: f64 = partials.iter().map(|&(_, amplitude)| amplitude).sum();
+        let total: f64 = partials.iter().map(|&(_, amplitude, _)| amplitude).sum();
         if !(total.is_finite() && total > 0.0) {
             return Err(format!(
                 "nothing to play: at least one partial below {nyquist} Hz needs a level above 0"
             ));
         }
-        for (_, amplitude) in &mut partials {
+        for (_, amplitude, _) in &mut partials {
             *amplitude *= volume / total;
         }
 
@@ -221,7 +237,9 @@ impl Iterator for Tone {
         let sum: f64 = self
             .partials
             .iter()
-            .map(|&(hz, amplitude)| amplitude * (TAU * hz * secs).sin())
+            .map(|&(hz, amplitude, rate)| {
+                amplitude * (-rate * secs).exp() * (TAU * hz * secs).sin()
+            })
             .sum();
         Some((sum * fade) as rodio::Sample)
     }
@@ -316,10 +334,10 @@ mod tests {
         let partials = |cli| tone(cli, file).unwrap().partials;
         assert_eq!(
             partials("-p 100"),
-            [(100.0, 0.25), (200.0, 0.0), (300.0, 0.75)]
+            [(100.0, 0.25, 0.0), (200.0, 0.0, 0.0), (300.0, 0.75, 0.0)]
         );
-        assert_eq!(partials("-p 100 --harmonics odd")[2], (500.0, 0.75));
-        assert_eq!(partials("-l 1,1"), [(440.0, 0.5), (880.0, 0.5)]);
+        assert_eq!(partials("-p 100 --harmonics odd")[2], (500.0, 0.75, 0.0));
+        assert_eq!(partials("-l 1,1"), [(440.0, 0.5, 0.0), (880.0, 0.5, 0.0)]);
         // The formula on the command line beats levels in the file.
         assert_eq!(partials("-o 4").len(), 5);
         assert_eq!(partials("-r 2").len(), 9);
@@ -343,13 +361,34 @@ mod tests {
     }
 
     #[test]
+    fn higher_partials_decay_faster() {
+        // Loudest sample in the 20 ms starting at `secs`, relative to the start of the tone.
+        let level = |cli: &str, secs: f64| {
+            let samples: Vec<_> = tone(cli, "decay = 1").unwrap().collect();
+            let from = (secs * f64::from(RATE)) as usize;
+            let window = &samples[from..from + RATE as usize / 50];
+            window
+                .iter()
+                .fold(0f64, |max, &s| max.max(f64::from(s).abs()))
+        };
+        // Half way to -60 dB is -30 dB; an octave up is already at -60 dB.
+        assert!((level("-v 1 --ratios 1", 0.5) - 0.0316).abs() < 0.001);
+        assert!((level("-v 1 --ratios 2", 0.5) - 0.001).abs() < 0.0001);
+        assert!(level("-v 1 --ratios 1 --decay 0", 0.5) > 0.99);
+    }
+
+    #[test]
     fn ratios_set_exact_frequencies() {
         let partials = |cli, file| tone(cli, file).unwrap().partials;
         let bell = "volume = 1\npitches = [100]\nratios = [2, 0.5, 1]";
         // Default rolloff: levels 0.5, 2 and 1, scaled to add up to 1.
-        let expected = [(200.0, 0.5 / 3.5), (50.0, 2.0 / 3.5), (100.0, 1.0 / 3.5)];
+        let expected = [
+            (200.0, 0.5 / 3.5, 0.0),
+            (50.0, 2.0 / 3.5, 0.0),
+            (100.0, 1.0 / 3.5, 0.0),
+        ];
         assert_eq!(partials("", bell), expected);
-        assert_eq!(partials("-l 0,1,1", bell)[1], (50.0, 0.5));
+        assert_eq!(partials("-l 0,1,1", bell)[1], (50.0, 0.5, 0.0));
         // Partials above Nyquist are dropped wherever they are in the list.
         assert_eq!(partials("--ratios 1,500,2", bell).len(), 2);
         // The command line wins in both directions.
@@ -408,6 +447,8 @@ mod tests {
             "-d inf",
             "--rolloff=-1",
             "-i inf",
+            "--decay inf",
+            "--decay=-1",
             "--inharmonicity=-1",
         ] {
             assert!(tone(cli, "").is_err(), "{cli}");

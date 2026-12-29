@@ -10,6 +10,7 @@ Plays one or more pitches, each with its harmonic overtone series.
     tmbr -p 220 --levels 1,0.5,0.8,0.2          # your own overtone mix
     tmbr -p 110 -o 20 --inharmonicity 0.0005    # stretched like a piano string
     tmbr -p 440 --ratios 0.5,1,1.2,1.5,2,3,4    # bell-like
+    tmbr -p 220 -o 12 --decay 3 -d 3            # rings out like a plucked string
     tmbr --config chord.toml --volume 0.5       # options override the file
 
 Config file (every key is optional):
@@ -22,6 +23,7 @@ duration = 4                     # seconds
 rolloff = 1                      # harmonic n has amplitude 1/n^rolloff
 harmonics = "all"                # all, odd or even; the fundamental always plays
 inharmonicity = 0                # stretches overtones sharp; 0.0005 is roughly a piano
+decay = 0                        # seconds for the fundamental to ring out; 0 is steady
 ```
 
 To set each overtone's level yourself, use `levels` instead of `overtones` and `rolloff`:
@@ -40,3 +42,5 @@ levels = [0.6, 1, 0.8, 0.4, 0.9, 0.3, 0.3, 0.2]  # optional, one per ratio
 ```
 
 Without `levels`, `rolloff` applies to the ratio: a partial at ratio r has amplitude 1/r^rolloff.
+
+With `decay`, higher partials fade faster: one at n times the pitch rings for 1/n as long. `duration` still sets when the sound stops, so make it at least as long as `decay` to hear the whole ring.
