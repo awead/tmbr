@@ -6,7 +6,11 @@ mod subtractive;
 use additive::{Harmonics, Partial, Series};
 use clap::Parser;
 use fm::{Fm, Modulator};
-use rodio::{ChannelCount, SampleRate, Source, mixer::Mixer};
+use rodio::{
+    ChannelCount, DeviceSinkBuilder, SampleRate, Source,
+    cpal::{self, ErrorKind},
+    mixer::Mixer,
+};
 use serde::Deserialize;
 use std::{
     error::Error, f64::consts::TAU, num::NonZero, path::PathBuf, sync::mpsc::Receiver,
@@ -15,7 +19,8 @@ use std::{
 use stereo::{Stereo, gains};
 use subtractive::Filter;
 
-/// Lowest pitch: about the limit of hearing, and keeps the partial count playable in real time.
+/// Lowest pitch: about the limit of hearing. It also keeps a pitch under 1200 harmonics, which
+/// usually play in real time, but not with FM at high sample rates.
 const MIN_HZ: f64 = 20.0;
 /// Partials at or above this are inaudible and are dropped.
 const MAX_HZ: f64 = 24_000.0;
@@ -414,10 +419,31 @@ fn start(tone: Tone, mixer: &Mixer) -> Receiver<()> {
     ended
 }
 
+/// Returns whether the device stops playing for good after an error of this kind.
+fn stops_playback(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated
+    )
+}
+
+/// Prints an error from the device while it plays, and exits with status 1 if it has stopped.
+///
+/// A stopped device never reaches the end of the tone, so [`run`] would wait forever.
+fn stream_error(error: cpal::Error) {
+    eprintln!("audio stream error: {error}");
+    if stops_playback(error.kind()) {
+        std::process::exit(1);
+    }
+}
+
 /// Reads the options, plays the tone on the default audio device and waits for it to finish.
 ///
 /// The wait also ends if rodio drops the tone early, since there is nothing left to hear. A device
 /// with one channel gets mono, because rodio would play only the left side of a stereo sound.
+///
+/// If the default device doesn't open, rodio looks for another one. That one can't be given
+/// [`stream_error`], so losing it still leaves the program waiting.
 ///
 /// # Errors
 ///
@@ -433,7 +459,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         None => Args::default(),
     };
 
-    let mut sink = rodio::DeviceSinkBuilder::open_default_sink()?;
+    let mut sink = DeviceSinkBuilder::from_default_device()
+        .and_then(|device| device.with_error_callback(stream_error).open_stream())
+        .or_else(|_| DeviceSinkBuilder::open_default_sink())?;
     sink.log_on_drop(false);
     if sink.config().channel_count().get() == 1 {
         args.mono = Some(true);
@@ -962,6 +990,15 @@ mod tests {
         assert!(left.iter().chain(&right).all(|s| s.abs() <= 1.0 + 1e-6));
         assert!((level(&left, 50.0) - 0.1).abs() < 0.002);
         assert!((level(&right, 1000.0) - 1.0).abs() < 0.002);
+    }
+
+    /// A lost device ends the program, but a short dropout or a switch to another device doesn't.
+    #[test]
+    fn only_a_stopped_device_ends_playback() {
+        assert!(stops_playback(ErrorKind::DeviceNotAvailable));
+        assert!(stops_playback(ErrorKind::StreamInvalidated));
+        assert!(!stops_playback(ErrorKind::Xrun));
+        assert!(!stops_playback(ErrorKind::DeviceChanged));
     }
 
     /// Covers values outside the range of each option, infinity, NaN and an empty list.
