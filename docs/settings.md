@@ -16,6 +16,8 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`decay`](#decay) | | 0 | How the sound rings out |
 | [`attack`](#attack) | `-a` | 0 | How slowly the sound swells in |
 | [`release`](#release) | | 0 | How slowly the sound fades out |
+| [`fm-ratio`](#fm-ratio) | | 1 | Which overtones FM adds |
+| [`fm-depth`](#fm-depth) | | 0 | How strong the FM is |
 | [`config`](#config-file) | `-c` | | Config file to read (command line only) |
 
 A few terms:
@@ -180,6 +182,37 @@ Any value of 0 or more works, and it can be combined with every other setting. A
 - The release is part of [`duration`](#duration), not added to it: `-d 5 --release 2` starts fading after 3 seconds.
 - If [`attack`](#attack) and release together are longer than the duration, the sound turns around early and never reaches full volume.
 - With [`decay`](#decay), use a release to smooth the ending when the duration cuts the ring short.
+
+## fm-ratio
+
+FM synthesis adds overtones by using a second, silent sine wave, the modulator, to shift the phase of each partial back and forth. This sets the modulator's frequency as a multiple of the pitch. It does nothing until [`fm-depth`](#fm-depth) is above 0.
+
+    tmbr -p 220 -o 0 --fm-ratio 1 --fm-depth 2      # every harmonic
+    tmbr -p 220 -o 0 --fm-ratio 2 --fm-depth 2      # odd harmonics only: hollow
+    tmbr -p 220 -o 0 --fm-ratio 1.4 --fm-depth 2    # not harmonic: clangy
+
+New frequencies appear at every multiple of the modulator above and below each partial. For a 100 Hz sine and a ratio of 2, that is 300, 500, 700 and so on. Those that would fall below 0 Hz are heard at the matching frequency above it.
+
+Any value above 0 works, and it can be combined with every other setting.
+
+## fm-depth
+
+How strongly the modulator acts. More depth adds more and higher overtones, and takes loudness from the original partial. 0 turns FM off.
+
+| Depth | Character |
+|---|---|
+| 0.5 | Slightly richer |
+| 1 to 2 | Warm to bright |
+| 5 | Brassy, or harsh if the ratio is not whole |
+| 10 or more | Dense and noisy |
+
+    tmbr -p 220 -o 0 --fm-depth 1
+    tmbr -p 220 -o 0 --fm-depth 5
+
+- For classic FM, use `-o 0` so that each pitch is one plain sine. Otherwise every overtone is modulated too, which gets dense quickly, so use small depths.
+- The depth is the greatest phase shift in radians, often called the modulation index. Any value of 0 or more works, and it can be combined with every other setting.
+- For high partials the depth is lowered without a message where needed, to keep the new overtones under the same upper limit as [`pitches`](#pitches).
+- The depth stays the same for the whole sound. [`decay`](#decay) fades the loudness, but with `-o 0` it does not make the sound mellower.
 
 ## Config file
 

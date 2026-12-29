@@ -1,4 +1,9 @@
-use clap::{Parser, ValueEnum};
+mod additive;
+mod fm;
+
+use additive::{Harmonics, Partial, Series};
+use clap::Parser;
+use fm::{Fm, Modulator};
 use rodio::{ChannelCount, SampleRate, Source, mixer::Mixer};
 use serde::Deserialize;
 use std::{
@@ -15,36 +20,10 @@ const FADE_SECS: f64 = 0.01;
 /// Wait before exiting: rodio reports the end when the last buffer is handed over, not played.
 const DRAIN: Duration = Duration::from_millis(200);
 
-/// Which harmonics the overtones are taken from: every one, or only the odd or even ones.
-///
-/// The variants have no documentation of their own because clap would print it in `--help`.
-#[derive(Clone, Copy, ValueEnum, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Harmonics {
-    All,
-    Odd,
-    Even,
-}
-
-impl Harmonics {
-    /// Returns the harmonic number of the given overtone, where overtone 0 is the fundamental.
-    ///
-    /// `Even` keeps the fundamental as harmonic 1. Without it, the tone would just sound an octave
-    /// higher.
-    fn number(self, overtone: u64) -> f64 {
-        let k = overtone as f64;
-        match self {
-            Self::All => k + 1.0,
-            Self::Odd => 2.0 * k + 1.0,
-            Self::Even => (2.0 * k).max(1.0),
-        }
-    }
-}
-
 /// Play one or more pitches, each with its harmonic overtone series.
 #[derive(Parser, Deserialize, Default)]
 #[command(version)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Args {
     /// TOML file using the long option names below as keys; command line options override it
     #[arg(short, long)]
@@ -106,6 +85,16 @@ struct Args {
     /// Seconds to fade out at the end, within the duration, 0 = stop at once [default: 0]
     #[arg(long)]
     release: Option<f64>,
+
+    /// Frequency of the FM modulator as a multiple of the pitch: whole numbers sound harmonic, most
+    /// others clangy. Needs fm-depth [default: 1]
+    #[arg(long)]
+    fm_ratio: Option<f64>,
+
+    /// Strength of the FM modulation, which adds overtones of its own; 1 = mild, 5 = bright.
+    /// Combine with -o 0 for classic FM. 0 = off [default: 0]
+    #[arg(long)]
+    fm_depth: Option<f64>,
 }
 
 impl Args {
@@ -155,6 +144,8 @@ impl Args {
             decay: self.decay.or(file.decay),
             attack: self.attack.or(file.attack),
             release: self.release.or(file.release),
+            fm_ratio: self.fm_ratio.or(file.fm_ratio),
+            fm_depth: self.fm_depth.or(file.fm_depth),
         })
     }
 }
@@ -167,32 +158,14 @@ fn max_hz(rate: SampleRate) -> f64 {
     MAX_HZ.min(f64::from(rate.get()) / 2.0)
 }
 
-/// Returns the factor that moves harmonic `n` sharp of an exact multiple of the pitch.
-///
-/// This is the stiff string formula, scaled so that the fundamental stays on pitch. An
-/// `inharmonicity` of 0 gives 1 for every harmonic.
-fn stretch(n: f64, inharmonicity: f64) -> f64 {
-    ((1.0 + inharmonicity * n * n) / (1.0 + inharmonicity)).sqrt()
-}
-
-/// Returns the exponential rate per second that takes a partial to silence in `decay` seconds.
-///
-/// Silence is -60 dB, a thousandth of the starting amplitude. A `decay` of 0 means a steady tone,
-/// so its rate is 0.
-fn decay_rate(decay: f64) -> f64 {
-    if decay > 0.0 {
-        1000f64.ln() / decay
-    } else {
-        0.0
-    }
-}
-
 /// A sound ready to play: its partials, and the samples generated from them one at a time.
 ///
 /// Samples are computed as they are needed, so long sounds use no extra memory.
 struct Tone {
-    /// (frequency in Hz, starting amplitude, exponential decay rate per second)
-    partials: Vec<(f64, f64, f64)>,
+    /// The sine waves to add up.
+    partials: Vec<Partial>,
+    /// The FM modulator of each partial, in the same order.
+    modulators: Vec<Modulator>,
     /// Index of the next sample.
     position: u64,
     /// Total number of samples.
@@ -210,9 +183,8 @@ impl Tone {
     ///
     /// `rate` should be the device's own, because rodio's rate conversion distorts high partials.
     ///
-    /// Partials at or above [`max_hz`] are dropped. A harmonic series only rises, so it ends at the
-    /// first one that is too high, but ratios can be in any order, so each is checked. Amplitudes
-    /// are then scaled to add up to the volume, so the mix can never clip.
+    /// Partials at or above [`max_hz`] are dropped. Amplitudes are then scaled to add up to the
+    /// volume, so the mix can never clip. FM only shifts phases, so it doesn't change that.
     ///
     /// # Errors
     ///
@@ -220,17 +192,13 @@ impl Tone {
     /// conflict, or if no partial is left to play.
     fn new(args: Args, file: Args, rate: SampleRate) -> Result<Self, String> {
         let args = args.merge(file)?;
-        let (levels, ratios) = (args.levels, args.ratios);
+        let series = Series::new(&args)?;
+        let fm = Fm::new(&args)?;
         let pitches = args.pitches.unwrap_or(vec![440.0]);
-        let overtones = args.overtones.unwrap_or(8);
         let volume = args.volume.unwrap_or(0.3);
         let duration = args.duration.unwrap_or(2.0);
-        let rolloff = args.rolloff.unwrap_or(1.0);
-        let decay = args.decay.unwrap_or(0.0);
         let attack = args.attack.unwrap_or(0.0);
         let release = args.release.unwrap_or(0.0);
-        let harmonics = args.harmonics.unwrap_or(Harmonics::All);
-        let inharmonicity = args.inharmonicity.unwrap_or(0.0);
 
         let max_hz = max_hz(rate);
         if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= MIN_HZ && hz < max_hz) {
@@ -244,63 +212,22 @@ impl Tone {
         if !(duration.is_finite() && duration > 0.0) {
             return Err("duration must be greater than 0".into());
         }
-        if !(rolloff.is_finite() && rolloff >= 0.0) {
-            return Err("rolloff must be 0 or greater".into());
-        }
-        if !(decay.is_finite() && decay >= 0.0) {
-            return Err("decay must be 0 or greater".into());
-        }
         if !(attack.is_finite() && attack >= 0.0) {
             return Err("attack must be 0 or greater".into());
         }
         if !(release.is_finite() && release >= 0.0) {
             return Err("release must be 0 or greater".into());
         }
-        if !(inharmonicity.is_finite() && inharmonicity >= 0.0) {
-            return Err("inharmonicity must be 0 or greater".into());
-        }
-        if let Some(levels) = &levels
-            && (levels.is_empty() || !levels.iter().all(|&level| level >= 0.0))
-        {
-            return Err("levels must be one or more values of 0 or greater".into());
-        }
 
-        if let Some(ratios) = &ratios {
-            if ratios.is_empty() || !ratios.iter().all(|&r| r.is_finite() && r > 0.0) {
-                return Err("ratios must be one or more values above 0".into());
-            }
-            if let Some(levels) = &levels
-                && levels.len() != ratios.len()
-            {
-                return Err(format!(
-                    "levels and ratios must be the same length, but there are {} levels and {} ratios",
-                    levels.len(),
-                    ratios.len()
-                ));
-            }
-        }
-
-        let decay_rate = decay_rate(decay);
-        let (levels, ratios) = (levels.as_deref(), ratios.as_deref());
-        let count = levels
-            .or(ratios)
-            .map_or(u64::from(overtones) + 1, |list| list.len() as u64);
-
-        let mut partials: Vec<_> = pitches
+        let (mut partials, modulators): (Vec<_>, Vec<_>) = pitches
             .iter()
-            .flat_map(|&hz| {
-                (0..count)
-                    .map(move |i| {
-                        let n =
-                            ratios.map_or_else(|| harmonics.number(i), |ratios| ratios[i as usize]);
-                        let level = levels.map_or(n.powf(-rolloff), |levels| levels[i as usize]);
-                        let ratio = n * stretch(n, inharmonicity);
-                        (hz * ratio, level, decay_rate * ratio)
-                    })
-                    .take_while(move |&(hz, ..)| ratios.is_some() || hz < max_hz)
-                    .filter(move |&(hz, ..)| hz < max_hz)
+            .flat_map(|&pitch| {
+                let fm = &fm;
+                series
+                    .partials(pitch, max_hz)
+                    .map(move |partial| (partial, fm.modulator(pitch, partial.0, max_hz)))
             })
-            .collect();
+            .unzip();
         let total: f64 = partials.iter().map(|&(_, amplitude, _)| amplitude).sum();
         if !(total.is_finite() && total > 0.0) {
             return Err(format!(
@@ -313,6 +240,7 @@ impl Tone {
 
         Ok(Self {
             partials,
+            modulators,
             position: 0,
             length: (duration * f64::from(rate.get())).ceil() as u64,
             attack,
@@ -351,8 +279,10 @@ impl Iterator for Tone {
         let sum: f64 = self
             .partials
             .iter()
-            .map(|&(hz, amplitude, decay_rate)| {
-                amplitude * (-decay_rate * secs).exp() * (TAU * hz * secs).sin()
+            .zip(&self.modulators)
+            .map(|(&(hz, amplitude, decay_rate), modulator)| {
+                let phase = TAU * hz * secs + modulator.phase(secs);
+                amplitude * (-decay_rate * secs).exp() * phase.sin()
             })
             .sum();
         Some((sum * envelope) as rodio::Sample)
@@ -446,6 +376,16 @@ mod tests {
         window
             .iter()
             .fold(0.0, |max, &s| max.max(f64::from(s).abs()))
+    }
+
+    /// Returns the amplitude of the sine wave at `hz` in one second of samples.
+    fn level(samples: &[f64], hz: f64) -> f64 {
+        let rate = samples.len() as f64;
+        let wave = samples.iter().enumerate();
+        2.0 * wave
+            .map(|(i, s)| s * (TAU * hz * i as f64 / rate).sin())
+            .sum::<f64>()
+            / rate
     }
 
     /// Builds a tone from command line options and the text of a config file.
@@ -677,7 +617,7 @@ mod tests {
 
     /// The limit is 22050 Hz on the slow device, and 24000 Hz however fast the device is.
     ///
-    /// `level` measures the amplitude at one frequency, to show that the pitch does not shift.
+    /// Measuring at 7500 Hz shows that the pitch does not shift.
     #[test]
     fn follows_the_device_rate() {
         let at = |hz| {
@@ -690,13 +630,37 @@ mod tests {
             assert_eq!(at(hz).sample_rate().get(), hz);
             let samples: Vec<_> = at(hz).map(f64::from).collect();
             assert_eq!(samples.len(), hz as usize);
-            let level = |f: f64| -> f64 {
-                let step = TAU * f / f64::from(hz);
-                let wave = samples.iter().enumerate();
-                2.0 * wave.map(|(i, s)| s * (step * i as f64).sin()).sum::<f64>() / f64::from(hz)
-            };
-            assert!(level(7500.0) > 0.1 && level(7600.0).abs() < 0.001);
+            assert!(level(&samples, 7500.0) > 0.1 && level(&samples, 7600.0).abs() < 0.001);
         }
+    }
+
+    /// The expected levels are the Bessel functions J0(1), J1(1) and J2(1).
+    ///
+    /// The lower sideband at -400 Hz is heard at 400 Hz. The command line overrides the file.
+    #[test]
+    fn fm_adds_sidebands() {
+        let file = "fm-ratio = 1.4\nfm-depth = 9";
+        let tone = tone("-p 1000 -o 0 -v 1 -d 1 --fm-depth 1", file).unwrap();
+        let samples: Vec<_> = tone.map(f64::from).collect();
+        for (hz, expected) in [
+            (1000.0, 0.765),
+            (2400.0, 0.440),
+            (400.0, 0.440),
+            (3800.0, 0.115),
+            (2000.0, 0.0),
+        ] {
+            assert!((level(&samples, hz) - expected).abs() < 0.01, "{hz}");
+        }
+    }
+
+    /// Sidebands at 25000 and 30000 Hz would alias to 23000 and 18000 Hz.
+    #[test]
+    fn fm_depth_is_limited_to_prevent_aliasing() {
+        let tone = tone("-p 5000 -o 0 -v 1 -d 1 --fm-depth 50", "").unwrap();
+        let samples: Vec<_> = tone.map(f64::from).collect();
+        assert!(level(&samples, 10_000.0) > 0.3);
+        assert!(level(&samples, 23_000.0).abs() < 0.001);
+        assert!(level(&samples, 18_000.0).abs() < 0.001);
     }
 
     #[test]
@@ -718,6 +682,10 @@ mod tests {
             "--release inf",
             "--release=-1",
             "--inharmonicity=-1",
+            "--fm-ratio 0",
+            "--fm-ratio inf",
+            "--fm-depth inf",
+            "--fm-depth=-1",
         ] {
             assert!(tone(cli, "").is_err(), "{cli}");
         }
