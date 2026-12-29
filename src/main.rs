@@ -3,6 +3,8 @@ use rodio::{ChannelCount, Player, SampleRate, Source};
 use serde::Deserialize;
 use std::{error::Error, f64::consts::TAU, num::NonZero, path::PathBuf, time::Duration};
 
+/// Lowest pitch: about the limit of hearing, and keeps the partial count playable in real time.
+const MIN_HZ: f64 = 20.0;
 /// Partials at or above this are inaudible and are dropped.
 const MAX_HZ: f64 = 24_000.0;
 /// Fade at each end, so the tone doesn't start or stop with a click.
@@ -136,9 +138,9 @@ impl Tone {
 
         // At or above half the sample rate, partials would alias to wrong pitches.
         let max_hz = MAX_HZ.min(f64::from(rate.get()) / 2.0);
-        if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= 1.0 && hz < max_hz) {
+        if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= MIN_HZ && hz < max_hz) {
             return Err(format!(
-                "pitches must be one or more values from 1 to below {max_hz} Hz"
+                "pitches must be one or more values from {MIN_HZ} to below {max_hz} Hz"
             ));
         }
         if !(0.0..=1.0).contains(&volume) {
@@ -521,6 +523,7 @@ mod tests {
     fn rejects_bad_values() {
         for cli in [
             "-p 0",
+            "-p 19.9",
             "-p NaN",
             "-p 30000",
             "-v 1.5",

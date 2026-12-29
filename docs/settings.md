@@ -31,7 +31,7 @@ The fundamentals in Hz, comma separated. They all play at once, and every other 
     tmbr -p 261.63,329.63,392        # C major chord
     tmbr -p 220,222                  # slightly out of tune, so it pulses twice a second
 
-Each must be at least 1 Hz and below 24000 Hz, or below half your audio device's sample rate if that is lower (22050 Hz on a 44100 Hz device). Notes from middle C up:
+Each must be at least 20 Hz and below 24000 Hz, or below half your audio device's sample rate if that is lower (22050 Hz on a 44100 Hz device). Notes from middle C up:
 
 | C4 | D4 | E4 | F4 | G4 | A4 | B4 | C5 |
 |---|---|---|---|---|---|---|---|
