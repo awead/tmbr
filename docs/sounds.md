@@ -4,7 +4,7 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 
 ## How to shape a sound
 
-1. **Steady or ringing?** Leave `decay` off for organ and wind sounds. Set it for anything plucked or struck.
+1. **Steady or ringing?** Leave `decay` off for organ and wind sounds. Set it for anything plucked or struck. Add `attack` for a soft start, as in wind and bowed sounds.
 2. **Which partials?** Strings and pipes use the normal series. Hollow sounds use `--harmonics odd`. Bells, bars and drums need `ratios`.
 3. **How bright?** Raise `overtones` or lower `rolloff` for brighter, the reverse for softer.
 4. **Fine tune** with `levels` when the formula is not close enough.
@@ -20,15 +20,16 @@ The classic synthesizer waveforms, useful as reference points.
 
 ## Steady sounds
 
-    tmbr -p 523.25 -l 1,0.3,0.1,0.03 -d 3                     # flute
-    tmbr -p 196 -o 10 --harmonics odd -d 3                    # clarinet
-    tmbr -p 233.08 -o 25 -r 0.7 -d 3                          # brass
+    tmbr -p 523.25 -l 1,0.3,0.1,0.03 -a 0.1 -d 3              # flute
+    tmbr -p 196 -o 10 --harmonics odd -a 0.05 -d 3            # clarinet
+    tmbr -p 233.08 -o 25 -r 0.7 -a 0.08 -d 3                  # brass
+    tmbr -p 196 -o 30 -a 0.3 -d 3                             # bowed string
 
 An organ stacks pipes at fixed multiples of the note, including one an octave below:
 
     tmbr -p 261.63,329.63,392 --ratios 0.5,1,2,3,4,8 -l 0.6,1,0.7,0.4,0.4,0.2 -d 4
 
-Real wind and bowed instruments swell in at the start. `tmbr` has no attack setting, so these begin abruptly.
+The organ has no `attack` because its pipes speak almost at once.
 
 ## Plucked and struck strings
 
@@ -57,6 +58,8 @@ These are defined by their `ratios`.
     tmbr -p 220,277.18,329.63 -o 12 --decay 4 -d 4            # plucked A major
     tmbr -p 55,82.41,110 -o 20 -r 1.2 -d 10                   # drone
     tmbr -p 220,220.7,219.4 -o 15 -d 6                        # chorus: one note, slightly detuned
+    tmbr -p 220,220.6,261.63,329.63 -o 12 -r 1.3 -a 2 -d 7    # slow pad: A minor
+    tmbr -p 880 -o 6 -a 0.5 --decay 4 -d 4                    # soft chime that swells, then fades
     tmbr -p 440,466.16 -o 10 -d 3                             # harsh semitone clash
 
 ## Experiments

@@ -11,6 +11,7 @@ Plays one or more pitches, each with its harmonic overtone series.
     tmbr -p 110 -o 20 --inharmonicity 0.0005    # stretched like a piano string
     tmbr -p 440 --ratios 0.5,1,1.2,1.5,2,3,4    # bell-like
     tmbr -p 220 -o 12 --decay 3 -d 3            # rings out like a plucked string
+    tmbr -p 220 -o 20 --attack 0.5 -d 3         # swells in like a bowed string
     tmbr --config chord.toml --volume 0.5       # options override the file
 
 See [Settings](docs/settings.md) for every option in detail and [Sounds](docs/sounds.md) for recipes: strings, bells, organs, drums and more.
@@ -26,6 +27,7 @@ rolloff = 1                      # harmonic n has amplitude 1/n^rolloff
 harmonics = "all"                # all, odd or even; the fundamental always plays
 inharmonicity = 0                # stretches overtones sharp; 0.0005 is roughly a piano
 decay = 0                        # seconds for the fundamental to ring out; 0 is steady
+attack = 0                       # seconds to swell up to full volume
 ```
 
 To set each overtone's level yourself, use `levels` instead of `overtones` and `rolloff`:

@@ -14,6 +14,7 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`inharmonicity`](#inharmonicity) | `-i` | 0 | Stretches overtones sharp |
 | [`ratios`](#ratios) | | | Your own frequency for each overtone |
 | [`decay`](#decay) | | 0 | How the sound rings out |
+| [`attack`](#attack) | `-a` | 0 | How slowly the sound swells in |
 | [`config`](#config-file) | `-c` | | Config file to read (command line only) |
 
 A few terms:
@@ -45,7 +46,7 @@ Length in seconds, above 0. Fractions are fine.
 
     tmbr -d 0.25
 
-The sound always stops here, even if [`decay`](#decay) has not finished. A 10 ms fade at each end prevents clicks; sounds under 40 ms use a shorter one.
+The sound always stops here, even if [`decay`](#decay) has not finished. A 10 ms fade at each end prevents clicks; sounds under 40 ms use a shorter one. For a slower start, use [`attack`](#attack).
 
 ## volume
 
@@ -152,6 +153,19 @@ Seconds for the fundamental to ring out to silence (-60 dB, a thousandth of its 
 Higher partials fade faster: one at *n* times the pitch takes 1/*n* as long. With a decay of 4, harmonic 2 takes 2 seconds and harmonic 4 takes 1, so the sound starts bright and mellows. A partial at ratio 0.5 takes 8.
 
 Decay does not change the length of the sound. Set [`duration`](#duration) at least as long to hear the whole ring, or longer if you use ratios below 1.
+
+## attack
+
+Seconds for the sound to swell from silence to full [`volume`](#volume). 0 starts at once, apart from the 10 ms fade that prevents a click.
+
+    tmbr -p 220 -o 20 -a 0.05 -d 2          # soft edge, like a wind instrument
+    tmbr -p 220 -o 20 -a 0.4 -d 3           # bowed
+    tmbr -p 220 -o 20 -a 2 -d 5             # slow swell
+
+Any value of 0 or more works, and it can be combined with every other setting. All partials swell together.
+
+- The attack is part of [`duration`](#duration), not added to it. If it is longer, the sound stops before reaching full volume.
+- [`decay`](#decay) starts at the same moment, not after the attack. With both, the sound swells and then dies away, and never quite reaches full volume.
 
 ## Config file
 

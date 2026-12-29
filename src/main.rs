@@ -90,6 +90,10 @@ struct Args {
     /// takes 1/n as long. 0 = steady tone [default: 0]
     #[arg(long)]
     decay: Option<f64>,
+
+    /// Seconds to swell up to full volume, 0 = start at once [default: 0]
+    #[arg(short, long)]
+    attack: Option<f64>,
 }
 
 struct Tone {
@@ -97,6 +101,8 @@ struct Tone {
     partials: Vec<(f64, f64, f64)>,
     position: u64,
     length: u64,
+    /// Seconds
+    attack: f64,
     rate: SampleRate,
 }
 
@@ -130,6 +136,7 @@ impl Tone {
         let duration = args.duration.or(file.duration).unwrap_or(2.0);
         let rolloff = args.rolloff.or(file.rolloff).unwrap_or(1.0);
         let decay = args.decay.or(file.decay).unwrap_or(0.0);
+        let attack = args.attack.or(file.attack).unwrap_or(0.0);
         let harmonics = args.harmonics.or(file.harmonics).unwrap_or(Harmonics::All);
         let inharmonicity = match ratios {
             Some(_) => 0.0,
@@ -154,6 +161,9 @@ impl Tone {
         }
         if !(decay.is_finite() && decay >= 0.0) {
             return Err("decay must be 0 or greater".into());
+        }
+        if !(attack.is_finite() && attack >= 0.0) {
+            return Err("attack must be 0 or greater".into());
         }
         // -60 dB is a thousandth of the starting amplitude.
         let decay_rate = if decay > 0.0 {
@@ -225,6 +235,7 @@ impl Tone {
             partials,
             position: 0,
             length: (duration * f64::from(rate.get())).ceil() as u64,
+            attack,
             rate,
         })
     }
@@ -242,7 +253,8 @@ impl Iterator for Tone {
         let remaining = (self.length - self.position) as f64 / rate;
         // Shorter for very short sounds, so they still reach full volume.
         let fade_secs = FADE_SECS.min(self.length as f64 / rate / 4.0);
-        let fade = (secs.min(remaining) / fade_secs).min(1.0);
+        let fade_in = secs / fade_secs.max(self.attack);
+        let fade = fade_in.min(remaining / fade_secs).min(1.0);
         self.position += 1;
 
         let sum: f64 = self
@@ -506,6 +518,21 @@ mod tests {
     }
 
     #[test]
+    fn attack_swells_to_full_volume() {
+        let samples: Vec<_> = tone("-o 0 -v 1 -d 2", "attack = 1").unwrap().collect();
+        // Loudest sample in the 20 ms starting at `secs`.
+        let level = |secs: f64| {
+            let from = (secs * f64::from(RATE)) as usize;
+            let window = &samples[from..from + RATE as usize / 50];
+            window.iter().fold(0f32, |max, &s| max.max(s.abs()))
+        };
+        assert!(level(0.0) < 0.03);
+        assert!((level(0.5) - 0.51).abs() < 0.02);
+        // Full from the end of the attack until the usual short fade out.
+        assert!(level(1.0) > 0.99 && level(1.96) > 0.99);
+    }
+
+    #[test]
     fn follows_the_device_rate() {
         let at = |hz| {
             let args = Args::parse_from(["tmbr", "-p", "7500", "-o", "8", "-d", "1"]);
@@ -542,6 +569,8 @@ mod tests {
             "-i inf",
             "--decay inf",
             "--decay=-1",
+            "-a inf",
+            "--attack=-1",
             "--inharmonicity=-1",
         ] {
             assert!(tone(cli, "").is_err(), "{cli}");
