@@ -65,7 +65,7 @@ With `-o 0` each pitch is one sine wave, and all the overtones come from FM.
     tmbr -p 55 -o 0 --fm-ratio 1 --fm-depth 3 --fm-decay 1 --decay 1.5 -d 1.5         # synth bass
     tmbr -p 220 -o 5 --fm-ratio 3.5 --fm-depth 0.5 --decay 4 -d 4                     # string with a metallic edge
 
-- A whole `fm-ratio` stays in tune with the pitch. A ratio just off a whole number, such as 1.005, makes the sound shimmer slowly.
+- A whole `fm-ratio` stays in tune with the pitch. A ratio just off a whole number, such as 2.005, makes the sound shimmer slowly. Avoid ratios just off 1, such as 1.005: they also create a strong wave too low to hear, which uses up volume and can end in a thump.
 - The electric piano, bell and bass use `fm-decay` to start bright and mellow as they ring, as real ones do. Leave it out to hear the difference.
 
 ## Chords and textures
