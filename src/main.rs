@@ -400,6 +400,7 @@ mod tests {
         Tone::new(args, toml::from_str(file).unwrap(), rate(RATE))
     }
 
+    /// Harmonics are whole multiples of the pitch, and harmonic n has 1/n of its amplitude.
     #[test]
     fn builds_decreasing_harmonic_series() {
         let partials = tone("-p 440 -o 2 -v 1", "").unwrap().partials;
@@ -409,6 +410,7 @@ mod tests {
         assert!((partials[0].1 / partials[2].1 - 3.0).abs() < 1e-9);
     }
 
+    /// Even harmonics keep the fundamental, and the command line overrides the file.
     #[test]
     fn selects_odd_or_even_harmonics() {
         let hz = |cli, file| -> Vec<f64> {
@@ -500,6 +502,7 @@ mod tests {
         );
     }
 
+    /// `--ratios 100` fails because its only partial is above the frequency limit.
     #[test]
     fn rejects_bad_ratios() {
         for cli in [
@@ -560,6 +563,23 @@ mod tests {
         }
     }
 
+    /// Every function in `src/`, tests included, needs a `///` comment above its attributes.
+    #[test]
+    fn every_function_is_documented() {
+        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+            let path = entry.unwrap().path();
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut documented = false;
+            for line in source.lines().map(str::trim_start) {
+                if line.starts_with("fn ") || line.starts_with("pub fn ") {
+                    assert!(documented, "{}: `{line}` needs `///`", path.display());
+                }
+                documented = line.starts_with("///") || documented && line.starts_with("#[");
+            }
+        }
+    }
+
+    /// `-o 1` replaces the file's 5 overtones, while its pitches and rolloff still apply.
     #[test]
     fn cli_overrides_file() {
         let file = "pitches = [220, 330]\novertones = 5\nrolloff = 0";
@@ -568,6 +588,7 @@ mod tests {
         assert_eq!(partials[0].1, partials[1].1);
     }
 
+    /// A chord never goes above the volume, and lasts exactly as long as asked.
     #[test]
     fn stays_within_volume_and_duration() {
         let samples: Vec<_> = tone("-p 220,277,330 -v 0.5 -d 0.5", "").unwrap().collect();
@@ -576,11 +597,13 @@ mod tests {
         assert!(samples.iter().any(|s| s.abs() > 0.1));
     }
 
+    /// Of 9 harmonics of 10000 Hz, only the first two are below the limit.
     #[test]
     fn drops_harmonics_above_max_hz() {
         assert_eq!(tone("-p 10000 -o 8", "").unwrap().partials.len(), 2);
     }
 
+    /// A 5 ms sound is shorter than the two normal fades, but still starts and ends quietly.
     #[test]
     fn short_sounds_reach_full_volume() {
         let samples: Vec<_> = tone("-o 0 -v 1 -d 0.005", "").unwrap().collect();
@@ -695,6 +718,7 @@ mod tests {
         assert!(level(&samples, 18_000.0).abs() < 0.001);
     }
 
+    /// Covers values outside the range of each option, infinity, NaN and an empty list.
     #[test]
     fn rejects_bad_values() {
         for cli in [

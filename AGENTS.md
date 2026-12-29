@@ -26,7 +26,7 @@ Tests make no sound and need no audio device. Running the binary plays through t
 
 Docs must stay current with the code. A change to what a user can type, hear or see is not done until `docs/` is updated in the same commit:
 
-- `docs/settings.md`: every option, with its default, accepted values, what it can't be combined with, and examples. Update it when any of these change, including when an option is renamed or removed.
+- `docs/settings.md`: every option, with its default, accepted values, what it can't be combined with, values to avoid and why, and examples. A warning belongs here even if `docs/sounds.md` has it too. Update it when any of these change, including when an option is renamed or removed.
 - `docs/sounds.md`: recipes. Fix any that the change breaks or makes sound different, and add one when a new option makes a new kind of sound possible.
 - `README.md`: the short overview and config example.
 
@@ -34,7 +34,7 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 
 ## Rules
 
-- Document every function, type, constant and field with `///`, including private ones and test helpers. Don't use inline `//` comments: put the explanation in the documentation, or move the step into a small documented function.
+- Document every function, type, constant and field with `///`, including private ones, test helpers and the tests themselves, however clear their names are. `cargo test` fails if a function has none; check the rest yourself. Don't use inline `//` comments: put the explanation in the documentation, or move the step into a small documented function.
 - The doc comments on `Args` and its fields are the `--help` text, so write them for users. Leave the `Harmonics` variants undocumented, as clap would print that too.
 
 - A new option needs: an `Option<T>` field in `Args`, its merge in `Args::merge`, its default and validation in `Tone::new` or the synthesis module that uses it, the default in its doc comment (that is the `--help` text), and the docs above.

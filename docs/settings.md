@@ -194,7 +194,7 @@ FM synthesis adds overtones by using a second, silent sine wave, the modulator, 
 
 New frequencies appear at every multiple of the modulator above and below each partial. For a 100 Hz sine and a ratio of 2, that is 300, 500, 700 and so on. Those that would fall below 0 Hz are heard at the matching frequency above it.
 
-Any value above 0 works, and it can be combined with every other setting.
+Any value above 0 works, and it can be combined with every other setting. Avoid values just off 1, such as 1.005: they also create a strong wave too low to hear, which uses up volume and can end in a thump.
 
 ## fm-depth
 
