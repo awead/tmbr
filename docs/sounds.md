@@ -8,6 +8,7 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 2. **Which partials?** Strings and pipes use the normal series. Hollow sounds use `--harmonics odd`. Bells, bars and drums need `ratios`.
 3. **How bright?** Raise `overtones` or lower `rolloff` for brighter, the reverse for softer.
 4. **Fine tune** with `levels` when the formula is not close enough.
+5. **Or let FM make the overtones.** Use `-o 0` with `fm-ratio` and `fm-depth` for electric and metallic sounds, and `fm-decay` to mellow them as they ring.
 
 ## Basic waves
 
@@ -52,6 +53,20 @@ These are defined by their `ratios`.
 
 - The church bell's 1.2 ratio is a minor third, which gives bells their dark color. Its 0.5 ratio is the low hum that outlasts everything else, hence the longer duration.
 - The glockenspiel ratios are those of a plain metal bar. Marimba bars are carved to bring the partials to about 1, 4 and 10, which sounds more in tune.
+
+## FM sounds
+
+With `-o 0` each pitch is one sine wave, and all the overtones come from FM.
+
+    tmbr -p 220 -o 0 --fm-ratio 1 --fm-depth 2 --fm-decay 3 --decay 4 -d 4            # electric piano
+    tmbr -p 220 -o 0 --fm-ratio 1.4 --fm-depth 4 --fm-decay 6 --decay 6 -d 6          # bell
+    tmbr -p 233.08 -o 0 --fm-ratio 1 --fm-depth 4 -a 0.08 --release 0.1 -d 3          # brass
+    tmbr -p 196 -o 0 --fm-ratio 2 --fm-depth 1.5 -a 0.05 --release 0.1 -d 3           # hollow reed
+    tmbr -p 55 -o 0 --fm-ratio 1 --fm-depth 3 --fm-decay 1 --decay 1.5 -d 1.5         # synth bass
+    tmbr -p 220 -o 5 --fm-ratio 3.5 --fm-depth 0.5 --decay 4 -d 4                     # string with a metallic edge
+
+- A whole `fm-ratio` stays in tune with the pitch. A ratio just off a whole number, such as 2.005, makes the sound shimmer slowly. Avoid ratios just off 1, such as 1.005: they also create a strong wave too low to hear, which uses up volume and can end in a thump.
+- The electric piano, bell and bass use `fm-decay` to start bright and mellow as they ring, as real ones do. Leave it out to hear the difference.
 
 ## Chords and textures
 

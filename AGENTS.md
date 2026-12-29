@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`tmbr` is a Rust command line tool that plays one or more pitches, each with its harmonic overtone series. All code and tests are in `src/main.rs`; usage is in `README.md`, with details and sound recipes in `docs/`.
+`tmbr` is a Rust command line tool that plays one or more pitches, each with its harmonic overtone series. Options, playback and all tests are in `src/main.rs`, and each kind of synthesis has its own module; usage is in `README.md`, with details and sound recipes in `docs/`.
 
 ## Checks
 
@@ -17,13 +17,16 @@ Tests make no sound and need no audio device. Running the binary plays through t
 ## How it works
 
 - `Args` is both the clap parser and the TOML config schema. Precedence is command line, then file, then default.
-- `Args::merge` combines the command line with the file. `Tone::new` applies defaults, validates, and computes the partials. `Tone` then generates samples lazily as a `rodio::Source`, so long durations use no extra memory.
+- `Args::merge` combines the command line with the file. `Tone::new` validates the options and builds the sound from the synthesis modules, which apply defaults to their own options and validate them:
+  - `src/additive.rs`: `Series` computes the partials of each pitch.
+  - `src/fm.rs`: `Fm` gives each partial a modulator, which shifts its phase.
+- `Tone` then generates samples lazily as a `rodio::Source`, so long durations use no extra memory.
 
 ## Documentation
 
 Docs must stay current with the code. A change to what a user can type, hear or see is not done until `docs/` is updated in the same commit:
 
-- `docs/settings.md`: every option, with its default, accepted values, what it can't be combined with, and examples. Update it when any of these change, including when an option is renamed or removed.
+- `docs/settings.md`: every option, with its default, accepted values, what it can't be combined with, values to avoid and why, and examples. A warning belongs here even if `docs/sounds.md` has it too. Update it when any of these change, including when an option is renamed or removed.
 - `docs/sounds.md`: recipes. Fix any that the change breaks or makes sound different, and add one when a new option makes a new kind of sound possible.
 - `README.md`: the short overview and config example.
 
@@ -31,14 +34,15 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 
 ## Rules
 
-- Document every function, type, constant and field with `///`, including private ones and test helpers. Don't use inline `//` comments: put the explanation in the documentation, or move the step into a small documented function.
+- Document every function, type, constant and field with `///`, including private ones, test helpers and the tests themselves, however clear their names are. `cargo test` fails if a function has none; check the rest yourself. Don't use inline `//` comments: put the explanation in the documentation, or move the step into a small documented function.
 - The doc comments on `Args` and its fields are the `--help` text, so write them for users. Leave the `Harmonics` variants undocumented, as clap would print that too.
 
-- A new option needs: an `Option<T>` field in `Args`, its merge in `Args::merge`, its default and validation in `Tone::new`, the default in its doc comment (that is the `--help` text), and the docs above.
+- A new option needs: an `Option<T>` field in `Args`, its merge in `Args::merge`, its default and validation in `Tone::new` or the synthesis module that uses it, the default in its doc comment (that is the `--help` text), and the docs above.
 - Keep fields in `Args` as `Option`. A clap `default_value` would always override the config file.
 - Overtone count excludes the fundamental: `overtones = 8` means harmonics 1 to 9, or 1, 3, ... 17 with `harmonics = "odd"`.
 - `levels` replaces `overtones` and `rolloff`; `ratios` replaces `overtones`, `harmonics` and `inharmonicity`. Setting both in one place is an error; across the two, the command line wins.
 - Partial amplitudes must sum to `volume`, so the mix can never clip.
+- FM depth is limited per partial so that sidebands above the frequency limit stay below -60 dB; otherwise they alias.
 - Generate at the device's own sample rate; rodio's conversion distorts high partials.
 - Drop partials at or above `MAX_HZ` or half the sample rate, whichever is lower; above half the rate they would alias to wrong pitches.
 - Start playback through `start`, not rodio's `Player`, which garbles the first 12 ms on devices that don't run at 48000 Hz.
