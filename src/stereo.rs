@@ -3,7 +3,7 @@
 //! Only loudness differs between the two sides, never pitch or timing, so chords stay in tune and
 //! nothing cancels out if the two are mixed together again.
 
-use crate::Args;
+use crate::sound::Options;
 
 /// The stereo settings, and what is needed to keep the two sides equally loud.
 ///
@@ -23,16 +23,16 @@ impl Stereo {
     /// # Errors
     ///
     /// Returns a message for the user if one of them is out of range.
-    pub fn new(args: &Args) -> Result<Self, String> {
-        let pitch_spread = args.pitch_spread.unwrap_or(0.5);
-        let overtone_spread = args.overtone_spread.unwrap_or(0.5);
+    pub fn new(options: &Options) -> Result<Self, String> {
+        let pitch_spread = options.pitch_spread.unwrap_or(0.5);
+        let overtone_spread = options.overtone_spread.unwrap_or(0.5);
         if !(0.0..=1.0).contains(&pitch_spread) {
             return Err("pitch-spread must be between 0.0 and 1.0".into());
         }
         if !(0.0..=1.0).contains(&overtone_spread) {
             return Err("overtone-spread must be between 0.0 and 1.0".into());
         }
-        let width = if args.mono == Some(true) { 0.0 } else { 1.0 };
+        let width = if options.mono == Some(true) { 0.0 } else { 1.0 };
         Ok(Self {
             pitch_spread: width * pitch_spread,
             overtone_spread: width * overtone_spread,

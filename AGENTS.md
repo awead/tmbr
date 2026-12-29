@@ -1,6 +1,8 @@
 # AGENTS.md
 
-`tmbr` is a Rust command line tool that plays one or more pitches, each with its harmonic overtone series. Options, playback and all tests are in `src/main.rs`, and each kind of synthesis has its own module; usage is in `README.md`, with details and sound recipes in `docs/`.
+`tmbr` is a Rust command line tool that plays one or more pitches, each with its harmonic overtone series. Playback is in `src/main.rs`, the options and the sound they make in `src/sound.rs`, and each kind of synthesis has its own module. Usage is in `README.md`, with details and sound recipes in `docs/`.
+
+`tmbr` is becoming an instrument that an LLM can play. Before working on that, read `docs/architecture/instrument/ARCHITECTURE-SPINE.md`: its rules bind, and its build order says what comes next.
 
 ## Checks
 
@@ -16,8 +18,8 @@ Tests make no sound and need no audio device. Running the binary plays through t
 
 ## How it works
 
-- `Args` is both the clap parser and the TOML config schema. Precedence is command line, then file, then default.
-- `Args::merge` combines the command line with the file. `Tone::new` validates the options and builds the sound from the synthesis modules, which apply defaults to their own options and validate them:
+- `Options` in `src/sound.rs` is both the command line options and the TOML config schema. `Args` in `src/main.rs` adds `--config`. Precedence is command line, then file, then default.
+- `Options::merge` combines the command line with the file. `Tone::new` validates the options and builds the sound from the synthesis modules, which apply defaults to their own options and validate them:
   - `src/additive.rs`: `Series` computes the partials of each pitch.
   - `src/fm.rs`: `Fm` gives each partial a modulator, which shifts its phase.
   - `src/subtractive.rs`: `Filter` is a low-pass filter on the sum of all partials, so it works on any input wave. Its cutoff can glide.
@@ -37,10 +39,10 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 ## Rules
 
 - Document every function, type, constant and field with `///`, including private ones, test helpers and the tests themselves, however clear their names are. `cargo test` fails if a function has none; check the rest yourself. Don't use inline `//` comments: put the explanation in the documentation, or move the step into a small documented function.
-- The doc comments on `Args` and its fields are the `--help` text, so write them for users. Leave the `Harmonics` variants undocumented, as clap would print that too.
+- The doc comments on `Args`, and on the fields of `Args` and `Options`, are the `--help` text, so write them for users. Leave the `Harmonics` variants undocumented, as clap would print that too.
 
-- A new option needs: an `Option<T>` field in `Args`, its merge in `Args::merge`, its default and validation in `Tone::new` or the synthesis module that uses it, the default in its doc comment (that is the `--help` text), and the docs above.
-- Keep fields in `Args` as `Option`. A clap `default_value` would always override the config file.
+- A new option needs: an `Option<T>` field in `Options`, its merge in `Options::merge`, its default and validation in `Tone::new` or the synthesis module that uses it, the default in its doc comment (that is the `--help` text), and the docs above.
+- Keep fields in `Options` as `Option`. A clap `default_value` would always override the config file.
 - Overtone count excludes the fundamental: `overtones = 8` means harmonics 1 to 9, or 1, 3, ... 17 with `harmonics = "odd"`.
 - `levels` replaces `overtones` and `rolloff`; `ratios` replaces `overtones`, `harmonics` and `inharmonicity`. Setting both in one place is an error; across the two, the command line wins.
 - Partial amplitudes, times their gains, must sum to `volume` in the louder channel, so the mix can never clip. Resonance can exceed that, so `Filter` turns both channels down together to fit.

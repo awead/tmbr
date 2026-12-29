@@ -3,7 +3,7 @@
 //! The filter works on samples, not on partials, so it treats every kind of input wave alike,
 //! including the sidebands from FM.
 
-use crate::{Args, MIN_HZ, max_hz};
+use crate::sound::{MIN_HZ, Options, max_hz};
 use rodio::SampleRate;
 use std::f64::consts::PI;
 
@@ -39,29 +39,29 @@ impl Filter {
     ///
     /// Returns a message for the user if one of them is out of range.
     pub fn new(
-        args: &Args,
+        options: &Options,
         volume: f64,
         duration: f64,
         rate: SampleRate,
     ) -> Result<Option<Self>, String> {
-        let resonance = args.resonance.unwrap_or(0.7);
-        let glide_secs = args.cutoff_time.unwrap_or(duration);
+        let resonance = options.resonance.unwrap_or(0.7);
+        let glide_secs = options.cutoff_time.unwrap_or(duration);
         let max_hz = max_hz(rate);
         if !(resonance.is_finite() && resonance > 0.0) {
             return Err("resonance must be greater than 0".into());
         }
-        if args.cutoff_time.is_some() && !(glide_secs.is_finite() && glide_secs > 0.0) {
+        if options.cutoff_time.is_some() && !(glide_secs.is_finite() && glide_secs > 0.0) {
             return Err("cutoff-time must be greater than 0".into());
         }
-        let cutoff = args.cutoff.unwrap_or(0.0);
-        let end = args.cutoff_end.unwrap_or(cutoff);
+        let cutoff = options.cutoff.unwrap_or(0.0);
+        let end = options.cutoff_end.unwrap_or(cutoff);
         let in_range = |hz: f64| hz >= MIN_HZ && hz < max_hz;
         if cutoff != 0.0 && !in_range(cutoff) {
             return Err(format!(
                 "cutoff must be 0 for no filter, or from {MIN_HZ} to below {max_hz} Hz"
             ));
         }
-        if args.cutoff_end.is_some() && !in_range(end) {
+        if options.cutoff_end.is_some() && !in_range(end) {
             return Err(format!(
                 "cutoff-end must be from {MIN_HZ} to below {max_hz} Hz"
             ));
