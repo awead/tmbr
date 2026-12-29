@@ -17,8 +17,8 @@ enum Harmonics {
 
 impl Harmonics {
     /// Harmonic number of the given overtone, where 0 is the fundamental.
-    fn number(self, overtone: u32) -> f64 {
-        let k = f64::from(overtone);
+    fn number(self, overtone: u64) -> f64 {
+        let k = overtone as f64;
         match self {
             Self::All => k + 1.0,
             Self::Odd => 2.0 * k + 1.0,
@@ -61,6 +61,11 @@ struct Args {
     /// Which harmonics the overtones use; the fundamental always plays [default: all]
     #[arg(long)]
     harmonics: Option<Harmonics>,
+
+    /// Relative level of the fundamental, then of each overtone, comma separated; harmonics not
+    /// listed don't play. Replaces overtones and rolloff
+    #[arg(short, long, value_delimiter = ',', conflicts_with_all = ["overtones", "rolloff"])]
+    levels: Option<Vec<f64>>,
 }
 
 struct Tone {
@@ -72,6 +77,13 @@ struct Tone {
 
 impl Tone {
     fn new(args: Args, file: Args) -> Result<Self, String> {
+        if file.levels.is_some() && (file.overtones.is_some() || file.rolloff.is_some()) {
+            return Err("config file: levels cannot be combined with overtones or rolloff".into());
+        }
+        // Overtones or rolloff on the command line override levels in the file.
+        let formula = args.overtones.is_some() || args.rolloff.is_some();
+        let levels = args.levels.or(file.levels.filter(|_| !formula));
+
         let pitches = args.pitches.or(file.pitches).unwrap_or(vec![440.0]);
         let overtones = args.overtones.or(file.overtones).unwrap_or(8);
         let volume = args.volume.or(file.volume).unwrap_or(0.3);
@@ -95,18 +107,33 @@ impl Tone {
             return Err("rolloff must be 0 or greater".into());
         }
 
+        if let Some(levels) = &levels
+            && (levels.is_empty() || !levels.iter().all(|&level| level >= 0.0))
+        {
+            return Err("levels must be one or more values of 0 or greater".into());
+        }
+
+        let levels = levels.as_deref();
+        let count = levels.map_or(u64::from(overtones) + 1, |levels| levels.len() as u64);
+
         // Harmonics at or above Nyquist are inaudible and would alias to wrong pitches.
         let mut partials: Vec<_> = pitches
             .iter()
             .flat_map(|&hz| {
-                (0..=overtones)
-                    .map(move |overtone| harmonics.number(overtone))
-                    .map(move |n| (hz * n, n.powf(-rolloff)))
+                (0..count)
+                    .map(move |i| {
+                        let n = harmonics.number(i);
+                        let level = levels.map_or(n.powf(-rolloff), |levels| levels[i as usize]);
+                        (hz * n, level)
+                    })
                     .take_while(|&(hz, _)| hz < nyquist)
             })
             .collect();
         // Scale so the sum of all partials can never exceed `volume` and clip.
         let total: f64 = partials.iter().map(|&(_, amplitude)| amplitude).sum();
+        if !(total.is_finite() && total > 0.0) {
+            return Err("levels leave nothing to play: at least one must be above 0".into());
+        }
         for (_, amplitude) in &mut partials {
             *amplitude *= volume / total;
         }
@@ -210,6 +237,38 @@ mod tests {
         assert_eq!(hz("-p 100 -o 3", odd), [100.0, 300.0, 500.0, 700.0]);
         let even = hz("-p 100 -o 3 --harmonics even", odd);
         assert_eq!(even, [100.0, 200.0, 400.0, 600.0]);
+    }
+
+    #[test]
+    fn custom_levels_replace_the_formula() {
+        let file = "volume = 1\nlevels = [2, 0, 6]";
+        let partials = |cli| tone(cli, file).unwrap().partials;
+        assert_eq!(
+            partials("-p 100"),
+            [(100.0, 0.25), (200.0, 0.0), (300.0, 0.75)]
+        );
+        assert_eq!(partials("-p 100 --harmonics odd")[2], (500.0, 0.75));
+        assert_eq!(partials("-l 1,1"), [(440.0, 0.5), (880.0, 0.5)]);
+        // The formula on the command line beats levels in the file.
+        assert_eq!(partials("-o 4").len(), 5);
+        assert_eq!(partials("-r 2").len(), 9);
+    }
+
+    #[test]
+    fn rejects_bad_levels() {
+        // The last one has its only audible level above Nyquist.
+        for cli in [
+            "-l 0,0",
+            "-l NaN",
+            "-l inf",
+            "--levels=-1",
+            "-p 20000 -l 0,1",
+        ] {
+            assert!(tone(cli, "").is_err(), "{cli}");
+        }
+        assert!(tone("", "levels = []").is_err());
+        assert!(tone("", "levels = [1]\nrolloff = 1").is_err());
+        assert!(Args::try_parse_from(["tmbr", "-l", "1", "-o", "2"]).is_err());
     }
 
     #[test]

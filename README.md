@@ -7,6 +7,7 @@ Plays one or more pitches, each with its harmonic overtone series.
     tmbr -p 220,277.18,329.63 -o 12 -d 4        # A major chord
     tmbr -p 440 --rolloff 2                     # overtones fade faster
     tmbr -p 220 --harmonics odd                 # hollow, clarinet-like
+    tmbr -p 220 --levels 1,0.5,0.8,0.2          # your own overtone mix
     tmbr --config chord.toml --volume 0.5       # options override the file
 
 Config file (every key is optional):
@@ -19,3 +20,11 @@ duration = 4                     # seconds
 rolloff = 1                      # harmonic n has amplitude 1/n^rolloff
 harmonics = "all"                # all, odd or even; the fundamental always plays
 ```
+
+To set each overtone's level yourself, use `levels` instead of `overtones` and `rolloff`:
+
+```toml
+levels = [1, 0.5, 0.8, 0.2]      # fundamental, then each overtone
+```
+
+Only the harmonics you list are played; use 0 to skip one. Levels are relative to each other; `volume` sets the overall loudness.

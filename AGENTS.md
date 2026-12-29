@@ -22,6 +22,7 @@ Tests make no sound and need no audio device. Running the binary plays through t
 - A new option needs: an `Option<T>` field in `Args`, its merge, default and validation in `Tone::new`, the default in its doc comment (that is the `--help` text), and the README's config example.
 - Keep fields in `Args` as `Option`. A clap `default_value` would always override the config file.
 - Overtone count excludes the fundamental: `overtones = 8` means harmonics 1 to 9, or 1, 3, ... 17 with `harmonics = "odd"`.
+- `levels` replaces `overtones` and `rolloff`. Setting both in one place is an error; across the two, the command line wins.
 - Partial amplitudes must sum to `volume`, so the mix can never clip.
 - Drop partials at or above half of `RATE`; they would alias to wrong pitches.
 - Keep the fade at both ends; without it the tone clicks.
