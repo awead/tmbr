@@ -45,7 +45,7 @@ Length in seconds, above 0. Fractions are fine.
 
     tmbr -d 0.25
 
-The sound always stops here, even if [`decay`](#decay) has not finished. A 10 ms fade at each end prevents clicks.
+The sound always stops here, even if [`decay`](#decay) has not finished. A 10 ms fade at each end prevents clicks; sounds under 40 ms use a shorter one.
 
 ## volume
 

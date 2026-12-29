@@ -240,7 +240,9 @@ impl Iterator for Tone {
         let rate = f64::from(self.rate.get());
         let secs = self.position as f64 / rate;
         let remaining = (self.length - self.position) as f64 / rate;
-        let fade = (secs.min(remaining) / FADE_SECS).min(1.0);
+        // Shorter for very short sounds, so they still reach full volume.
+        let fade_secs = FADE_SECS.min(self.length as f64 / rate / 4.0);
+        let fade = (secs.min(remaining) / fade_secs).min(1.0);
         self.position += 1;
 
         let sum: f64 = self
@@ -494,6 +496,13 @@ mod tests {
     #[test]
     fn drops_harmonics_above_max_hz() {
         assert_eq!(tone("-p 10000 -o 8", "").unwrap().partials.len(), 2);
+    }
+
+    #[test]
+    fn short_sounds_reach_full_volume() {
+        let samples: Vec<_> = tone("-o 0 -v 1 -d 0.005", "").unwrap().collect();
+        assert!(samples.iter().any(|&s| s > 0.99));
+        assert!(samples[0] == 0.0 && samples[samples.len() - 1].abs() < 0.05);
     }
 
     #[test]
