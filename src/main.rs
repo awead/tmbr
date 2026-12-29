@@ -1,7 +1,10 @@
 use clap::{Parser, ValueEnum};
-use rodio::{ChannelCount, Player, SampleRate, Source};
+use rodio::{ChannelCount, SampleRate, Source, mixer::Mixer};
 use serde::Deserialize;
-use std::{error::Error, f64::consts::TAU, num::NonZero, path::PathBuf, time::Duration};
+use std::{
+    error::Error, f64::consts::TAU, num::NonZero, path::PathBuf, sync::mpsc::Receiver,
+    time::Duration,
+};
 
 /// Lowest pitch: about the limit of hearing, and keeps the partial count playable in real time.
 const MIN_HZ: f64 = 20.0;
@@ -302,6 +305,17 @@ fn main() {
     }
 }
 
+/// Starts the tone and returns a receiver that is signalled at its end.
+///
+/// The tone is queued before the device sees it. rodio's `Player` starts with silence at another
+/// sample rate, and converts the first 12 ms of the tone along with it.
+fn start(tone: Tone, mixer: &Mixer) -> Receiver<()> {
+    let (queue, output) = rodio::queue::queue(false);
+    let ended = queue.append_with_signal(tone);
+    mixer.add(output);
+    ended
+}
+
 fn run() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
     let file = match &args.config {
@@ -316,9 +330,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut sink = rodio::DeviceSinkBuilder::open_default_sink()?;
     sink.log_on_drop(false);
     let tone = Tone::new(args, file, sink.config().sample_rate())?;
-    let player = Player::connect_new(sink.mixer());
-    player.append(tone);
-    player.sleep_until_end();
+    // An error would mean the sound was dropped, so there is nothing left to wait for.
+    let _ = start(tone, sink.mixer()).recv();
     std::thread::sleep(DRAIN);
     Ok(())
 }
@@ -545,6 +558,26 @@ mod tests {
         assert!(level(1.0) > 0.99 && level(1.97) > 0.99);
         assert!((level(3.0) - 0.5).abs() < 0.02);
         assert!(level(3.98) < 0.02);
+    }
+
+    #[test]
+    fn device_gets_exactly_what_was_generated() {
+        for hz in [44_100, 48_000, 96_000] {
+            let make = || {
+                let args = Args::parse_from(["tmbr", "-d", "0.1"]);
+                Tone::new(args, Args::default(), rate(hz)).unwrap()
+            };
+            let (mixer, output) = rodio::mixer::mixer(NonZero::new(2).unwrap(), rate(hz));
+            let ended = start(make(), &mixer);
+            assert!(ended.try_recv().is_err());
+            // One second of stereo, or less if the output ends.
+            let sent: Vec<_> = output.take(2 * hz as usize).collect();
+            assert!(ended.try_recv().is_ok());
+
+            let expected: Vec<_> = make().flat_map(|s| [s, s]).collect();
+            assert!(sent.starts_with(&expected), "{hz}");
+            assert!(sent[expected.len()..].iter().all(|&s| s == 0.0));
+        }
     }
 
     #[test]
