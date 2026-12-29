@@ -35,4 +35,5 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 - `levels` replaces `overtones` and `rolloff`; `ratios` replaces `overtones`, `harmonics` and `inharmonicity`. Setting both in one place is an error; across the two, the command line wins.
 - Partial amplitudes must sum to `volume`, so the mix can never clip.
 - Drop partials at or above half of `RATE`; they would alias to wrong pitches.
+- Keep the `DRAIN` wait after playback; without it the last ~90 ms are cut off.
 - Keep the fade at both ends; without it the tone clicks.

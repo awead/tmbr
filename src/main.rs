@@ -6,6 +6,8 @@ use std::{error::Error, f64::consts::TAU, num::NonZero, path::PathBuf, time::Dur
 const RATE: u32 = 48_000;
 /// Fade at each end, so the tone doesn't start or stop with a click.
 const FADE_SECS: f64 = 0.01;
+/// Wait before exiting: rodio reports the end when the last buffer is handed over, not played.
+const DRAIN: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Copy, ValueEnum, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -284,6 +286,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let player = Player::connect_new(sink.mixer());
     player.append(tone);
     player.sleep_until_end();
+    std::thread::sleep(DRAIN);
     Ok(())
 }
 
