@@ -9,6 +9,7 @@ Plays one or more pitches, each with its harmonic overtone series.
     tmbr -p 220 --harmonics odd                 # hollow, clarinet-like
     tmbr -p 220 --levels 1,0.5,0.8,0.2          # your own overtone mix
     tmbr -p 110 -o 20 --inharmonicity 0.0005    # stretched like a piano string
+    tmbr -p 440 --ratios 0.5,1,1.2,1.5,2,3,4    # bell-like
     tmbr --config chord.toml --volume 0.5       # options override the file
 
 Config file (every key is optional):
@@ -30,3 +31,12 @@ levels = [1, 0.5, 0.8, 0.2]      # fundamental, then each overtone
 ```
 
 Only the harmonics you list are played; use 0 to skip one. Levels are relative to each other; `volume` sets the overall loudness.
+
+To place each partial yourself, as for a bell, use `ratios` instead of `overtones`, `harmonics` and `inharmonicity`:
+
+```toml
+ratios = [0.5, 1, 1.2, 1.5, 2, 2.5, 3, 4]       # multiples of the pitch; 1 is the pitch itself
+levels = [0.6, 1, 0.8, 0.4, 0.9, 0.3, 0.3, 0.2]  # optional, one per ratio
+```
+
+Without `levels`, `rolloff` applies to the ratio: a partial at ratio r has amplitude 1/r^rolloff.

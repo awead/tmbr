@@ -71,6 +71,15 @@ struct Args {
     /// [default: 0]
     #[arg(short, long)]
     inharmonicity: Option<f64>,
+
+    /// Exact frequency of each partial as a multiple of the pitch, comma separated, e.g. for
+    /// bells; include 1 to hear the pitch itself. Replaces overtones, harmonics and inharmonicity
+    #[arg(
+        long,
+        value_delimiter = ',',
+        conflicts_with_all = ["overtones", "harmonics", "inharmonicity"]
+    )]
+    ratios: Option<Vec<f64>>,
 }
 
 struct Tone {
@@ -85,6 +94,20 @@ impl Tone {
         if file.levels.is_some() && (file.overtones.is_some() || file.rolloff.is_some()) {
             return Err("config file: levels cannot be combined with overtones or rolloff".into());
         }
+        if file.ratios.is_some()
+            && (file.overtones.is_some()
+                || file.harmonics.is_some()
+                || file.inharmonicity.is_some())
+        {
+            return Err(
+                "config file: ratios cannot be combined with overtones, harmonics or inharmonicity"
+                    .into(),
+            );
+        }
+        // Likewise, options that ratios replace override ratios in the file.
+        let series =
+            args.overtones.is_some() || args.harmonics.is_some() || args.inharmonicity.is_some();
+        let ratios = args.ratios.or(file.ratios.filter(|_| !series));
         // Overtones or rolloff on the command line override levels in the file.
         let formula = args.overtones.is_some() || args.rolloff.is_some();
         let levels = args.levels.or(file.levels.filter(|_| !formula));
@@ -95,7 +118,10 @@ impl Tone {
         let duration = args.duration.or(file.duration).unwrap_or(2.0);
         let rolloff = args.rolloff.or(file.rolloff).unwrap_or(1.0);
         let harmonics = args.harmonics.or(file.harmonics).unwrap_or(Harmonics::All);
-        let inharmonicity = args.inharmonicity.or(file.inharmonicity).unwrap_or(0.0);
+        let inharmonicity = match ratios {
+            Some(_) => 0.0,
+            None => args.inharmonicity.or(file.inharmonicity).unwrap_or(0.0),
+        };
 
         let nyquist = f64::from(RATE) / 2.0;
         if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= 1.0 && hz < nyquist) {
@@ -122,8 +148,25 @@ impl Tone {
             return Err("levels must be one or more values of 0 or greater".into());
         }
 
-        let levels = levels.as_deref();
-        let count = levels.map_or(u64::from(overtones) + 1, |levels| levels.len() as u64);
+        if let Some(ratios) = &ratios {
+            if ratios.is_empty() || !ratios.iter().all(|&r| r.is_finite() && r > 0.0) {
+                return Err("ratios must be one or more values above 0".into());
+            }
+            if let Some(levels) = &levels
+                && levels.len() != ratios.len()
+            {
+                return Err(format!(
+                    "levels and ratios must be the same length, but there are {} levels and {} ratios",
+                    levels.len(),
+                    ratios.len()
+                ));
+            }
+        }
+
+        let (levels, ratios) = (levels.as_deref(), ratios.as_deref());
+        let count = levels
+            .or(ratios)
+            .map_or(u64::from(overtones) + 1, |list| list.len() as u64);
 
         // Harmonics at or above Nyquist are inaudible and would alias to wrong pitches.
         let mut partials: Vec<_> = pitches
@@ -131,20 +174,25 @@ impl Tone {
             .flat_map(|&hz| {
                 (0..count)
                     .map(move |i| {
-                        let n = harmonics.number(i);
+                        let n =
+                            ratios.map_or_else(|| harmonics.number(i), |ratios| ratios[i as usize]);
                         let level = levels.map_or(n.powf(-rolloff), |levels| levels[i as usize]);
                         // Stiff string formula, scaled to keep the fundamental on pitch.
                         let stretch =
                             ((1.0 + inharmonicity * n * n) / (1.0 + inharmonicity)).sqrt();
                         (hz * n * stretch, level)
                     })
-                    .take_while(|&(hz, _)| hz < nyquist)
+                    // A series only rises, so stop at the first one; ratios can be in any order.
+                    .take_while(move |&(hz, _)| ratios.is_some() || hz < nyquist)
+                    .filter(move |&(hz, _)| hz < nyquist)
             })
             .collect();
         // Scale so the sum of all partials can never exceed `volume` and clip.
         let total: f64 = partials.iter().map(|&(_, amplitude)| amplitude).sum();
         if !(total.is_finite() && total > 0.0) {
-            return Err("levels leave nothing to play: at least one must be above 0".into());
+            return Err(format!(
+                "nothing to play: at least one partial below {nyquist} Hz needs a level above 0"
+            ));
         }
         for (_, amplitude) in &mut partials {
             *amplitude *= volume / total;
@@ -292,6 +340,40 @@ mod tests {
         assert!(tone("", "levels = []").is_err());
         assert!(tone("", "levels = [1]\nrolloff = 1").is_err());
         assert!(Args::try_parse_from(["tmbr", "-l", "1", "-o", "2"]).is_err());
+    }
+
+    #[test]
+    fn ratios_set_exact_frequencies() {
+        let partials = |cli, file| tone(cli, file).unwrap().partials;
+        let bell = "volume = 1\npitches = [100]\nratios = [2, 0.5, 1]";
+        // Default rolloff: levels 0.5, 2 and 1, scaled to add up to 1.
+        let expected = [(200.0, 0.5 / 3.5), (50.0, 2.0 / 3.5), (100.0, 1.0 / 3.5)];
+        assert_eq!(partials("", bell), expected);
+        assert_eq!(partials("-l 0,1,1", bell)[1], (50.0, 0.5));
+        // Partials above Nyquist are dropped wherever they are in the list.
+        assert_eq!(partials("--ratios 1,500,2", bell).len(), 2);
+        // The command line wins in both directions.
+        assert_eq!(partials("-o 4", bell).len(), 5);
+        assert_eq!(partials("-i 0", bell).len(), 9);
+        assert_eq!(
+            partials("--ratios 1,2", "overtones = 5\ninharmonicity = 0.1")[1].0,
+            880.0
+        );
+    }
+
+    #[test]
+    fn rejects_bad_ratios() {
+        for cli in [
+            "--ratios 0",
+            "--ratios inf",
+            "--ratios 100",
+            "--ratios 1,2 -l 1",
+        ] {
+            assert!(tone(cli, "").is_err(), "{cli}");
+        }
+        assert!(tone("", "ratios = []").is_err());
+        assert!(tone("", "ratios = [1]\nharmonics = \"odd\"").is_err());
+        assert!(Args::try_parse_from(["tmbr", "--ratios", "1", "-i", "0"]).is_err());
     }
 
     #[test]
