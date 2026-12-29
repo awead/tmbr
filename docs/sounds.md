@@ -74,6 +74,21 @@ These are defined by their `ratios`.
     tmbr -p 220,330 -o 10 -d 6                                # pure
     tmbr -p 220,329.63 -o 10 -d 6                             # piano tuning
 
+**Pure and tempered chords.** The notes of a pure major chord are all harmonics of one low note. For this A major chord they are harmonics 4, 6 and 10 of 55 Hz. Equal temperament, the usual piano tuning, moves them slightly so that every key is equally in tune:
+
+| Note | Pure | Equal temperament | Difference |
+|---|---|---|---|
+| A3 | 220 Hz | 220 Hz | none |
+| E4 | 330 Hz | 329.63 Hz | 2 cents flat |
+| C♯5 | 550 Hz | 554.37 Hz | 14 cents sharp |
+
+    tmbr -p 220,330,550 -o 12 -a 0.3 --release 0.5 -d 5         # pure
+    tmbr -p 220,329.63,554.37 -o 12 -a 0.3 --release 0.5 -d 5   # equal temperament
+
+The pure chord holds still because the notes' overtones line up exactly. In the tempered one they nearly meet and pulse against each other: about 9 times a second between A and C♯ (1100 and 1108.7 Hz), and a little under once a second between A and E (660 and 659.3 Hz). With `-o 0` there are no overtones to clash, and the two sound almost the same.
+
+The C♯ is an octave higher than in a close chord for a reason. In `-p 220,275,330` the notes are only 55 Hz apart, too close for the ear to separate this low, so even the pure chord flutters 55 times a second.
+
 **One change at a time.** The same note, moving from string to metal:
 
     tmbr -p 110 -o 20 --decay 4 -d 4
