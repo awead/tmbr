@@ -35,9 +35,9 @@ release = 0                      # seconds to fade out at the end
 fm-ratio = 1                     # FM modulator frequency, as a multiple of the pitch
 fm-depth = 0                     # FM strength; 0 is off
 fm-decay = 0                     # seconds for the FM to fade away; 0 is constant
-cutoff = 2000                    # Hz; filters out what is above it; leave out for no filter
+cutoff = 0                       # Hz; filters out what is above it; 0 is no filter
 resonance = 0.7                  # boost at the cutoff; 0.7 is none
-cutoff-end = 300                 # Hz; the filter glides here from cutoff; leave out to hold it still
+cutoff-end = 300                 # Hz; with a cutoff above 0, the filter glides here from cutoff; leave out to hold it still
 cutoff-time = 1                  # seconds the glide takes; leave out for the whole duration
 ```
 

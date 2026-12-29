@@ -104,7 +104,7 @@ struct Args {
     fm_decay: Option<f64>,
 
     /// Low-pass filter for the whole sound: frequencies above this many Hz are increasingly
-    /// removed [default: no filter]
+    /// removed. 0 = no filter [default: 0]
     #[arg(long)]
     cutoff: Option<f64>,
 
@@ -776,6 +776,14 @@ mod tests {
         assert!((level(&samples, 1000.0) - 0.5).abs() < 0.001);
     }
 
+    /// A cutoff of 0 turns off the filter and the glide that the file asks for.
+    #[test]
+    fn cutoff_of_zero_overrides_the_file() {
+        let file = "cutoff = 500\ncutoff-end = 300";
+        assert!(tone("", file).unwrap().filter.is_some());
+        assert!(tone("--cutoff 0", file).unwrap().filter.is_none());
+    }
+
     /// The sideband at 3000 Hz has the level J2(1) = 0.115 before the filter.
     #[test]
     fn cutoff_removes_fm_sidebands() {
@@ -853,8 +861,9 @@ mod tests {
             "--cutoff NaN",
             "--resonance 0",
             "--resonance inf",
-            "--cutoff 500 --cutoff-end 19",
-            "--cutoff 500 --cutoff-end 24000",
+            "--cutoff-end 19",
+            "--cutoff-end 24000",
+            "--cutoff 500 --cutoff-end 0",
             "--cutoff-time 0",
             "--cutoff-time inf",
         ] {

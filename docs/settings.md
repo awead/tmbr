@@ -19,7 +19,7 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`fm-ratio`](#fm-ratio) | | 1 | Which overtones FM adds |
 | [`fm-depth`](#fm-depth) | | 0 | How strong the FM is |
 | [`fm-decay`](#fm-decay) | | 0 | How the FM fades away |
-| [`cutoff`](#cutoff) | | | Filters out high frequencies |
+| [`cutoff`](#cutoff) | | 0 | Filters out high frequencies |
 | [`resonance`](#resonance) | | 0.7 | How much the filter boosts its cutoff |
 | [`cutoff-end`](#cutoff-end) | | | Where the filter glides to |
 | [`cutoff-time`](#cutoff-time) | | `duration` | How long the glide takes |
@@ -234,7 +234,7 @@ Any value of 0 or more works, and it can be combined with every other setting. I
 
 ## cutoff
 
-Subtractive synthesis starts with a rich sound and takes frequencies away. This puts the whole sound, with all its pitches, overtones and FM, through a low-pass filter, which keeps what is below the cutoff and increasingly removes what is above it. Without this setting there is no filter.
+Subtractive synthesis starts with a rich sound and takes frequencies away. This puts the whole sound, with all its pitches, overtones and FM, through a low-pass filter, which keeps what is below the cutoff and increasingly removes what is above it. 0 means no filter.
 
     tmbr -p 110 -o 60 --cutoff 2000                 # slightly softened
     tmbr -p 110 -o 60 --cutoff 400                  # dark and muffled
@@ -246,7 +246,7 @@ How much is left at each frequency, with the default [`resonance`](#resonance):
 |---|---|---|---|
 | 97% | 70% | 24% | 6% |
 
-The value is in Hz, from 20 to below the same upper limit as [`pitches`](#pitches). It can be combined with every other setting.
+The value is in Hz: 0, or from 20 to below the same upper limit as [`pitches`](#pitches). It can be combined with every other setting.
 
 - The filter can only remove what is there, so give it plenty of overtones or FM. With few overtones it does little.
 - It stays at the same frequency whatever the pitch, so high notes lose more overtones than low ones.
@@ -256,7 +256,7 @@ The value is in Hz, from 20 to below the same upper limit as [`pitches`](#pitche
 
 ## resonance
 
-How strongly the filter boosts frequencies near the [`cutoff`](#cutoff). A partial right at the cutoff has its level multiplied by this value. It does nothing without a cutoff.
+How strongly the filter boosts frequencies near the [`cutoff`](#cutoff). A partial right at the cutoff has its level multiplied by this value. It does nothing until `cutoff` is above 0.
 
 | Resonance | Character |
 |---|---|
@@ -277,16 +277,17 @@ Any value above 0 works, and it can be combined with every other setting.
 
 ## cutoff-end
 
-Glides the filter from [`cutoff`](#cutoff) to this frequency in Hz, then holds it there. Going down, the sound closes and darkens: the classic synthesizer "wow". Going up, it opens and brightens. Without this setting the filter stays still. It does nothing without a cutoff.
+Glides the filter from [`cutoff`](#cutoff) to this frequency in Hz, then holds it there. Going down, the sound closes and darkens: the classic synthesizer "wow". Going up, it opens and brightens. Without this setting the filter stays still. It does nothing until `cutoff` is above 0.
 
     tmbr -p 110 -o 60 --cutoff 4000 --cutoff-end 200 --resonance 4     # closes
     tmbr -p 110 -o 60 --cutoff 200 --cutoff-end 4000 --resonance 4     # opens
 
-Accepts the same values as `cutoff`, and can be combined with every other setting.
+Accepts the same values as `cutoff` apart from 0, and can be combined with every other setting.
 
 - The glide covers equal musical intervals in equal times: from 4000 to 250 Hz is 4 octaves, so half way through it is at 1000 Hz.
 - [`resonance`](#resonance) makes the movement much easier to hear, as it picks out one overtone after another.
 - Avoid ending far below the pitch unless you want the sound to fade away, because the filter then removes nearly everything.
+- Avoid starting a glide with a high resonance on a loud overtone, or on the pitch itself, during a long [`attack`](#attack). The boost there turns the whole sound down before you can hear it, so the rest is much too quiet. Start the glide elsewhere, or lower the resonance.
 
 ## cutoff-time
 

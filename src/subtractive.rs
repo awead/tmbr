@@ -31,7 +31,7 @@ pub struct Filter {
 }
 
 impl Filter {
-    /// Reads the settings from the merged options. Without a cutoff there is no filter.
+    /// Reads the settings from the merged options. A cutoff of 0 means no filter.
     ///
     /// The cutoff glides for the whole `duration` unless the options give a time.
     ///
@@ -53,14 +53,21 @@ impl Filter {
         if args.cutoff_time.is_some() && !(glide_secs.is_finite() && glide_secs > 0.0) {
             return Err("cutoff-time must be greater than 0".into());
         }
-        let Some(cutoff) = args.cutoff else {
-            return Ok(None);
-        };
+        let cutoff = args.cutoff.unwrap_or(0.0);
         let end = args.cutoff_end.unwrap_or(cutoff);
-        if ![cutoff, end].iter().all(|&hz| hz >= MIN_HZ && hz < max_hz) {
+        let in_range = |hz: f64| hz >= MIN_HZ && hz < max_hz;
+        if cutoff != 0.0 && !in_range(cutoff) {
             return Err(format!(
-                "cutoff and cutoff-end must be from {MIN_HZ} to below {max_hz} Hz"
+                "cutoff must be 0 for no filter, or from {MIN_HZ} to below {max_hz} Hz"
             ));
+        }
+        if args.cutoff_end.is_some() && !in_range(end) {
+            return Err(format!(
+                "cutoff-end must be from {MIN_HZ} to below {max_hz} Hz"
+            ));
+        }
+        if cutoff == 0.0 {
+            return Ok(None);
         }
         Ok(Some(Self {
             cutoff,
