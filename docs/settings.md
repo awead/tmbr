@@ -31,7 +31,7 @@ The fundamentals in Hz, comma separated. They all play at once, and every other 
     tmbr -p 261.63,329.63,392        # C major chord
     tmbr -p 220,222                  # slightly out of tune, so it pulses twice a second
 
-Each must be at least 1 Hz and below 24000 Hz. Notes from middle C up:
+Each must be at least 1 Hz and below 24000 Hz, or below half your audio device's sample rate if that is lower (22050 Hz on a 44100 Hz device). Notes from middle C up:
 
 | C4 | D4 | E4 | F4 | G4 | A4 | B4 | C5 |
 |---|---|---|---|---|---|---|---|
@@ -63,7 +63,7 @@ How many overtones play above each fundamental. More of them sound brighter and 
     tmbr -p 220 -o 3                 # soft and round
     tmbr -p 220 -o 40                # bright and buzzy
 
-The fundamental is not counted, so 8 overtones means harmonics 1 to 9. Partials at 24000 Hz or above are inaudible and are dropped without a message.
+The fundamental is not counted, so 8 overtones means harmonics 1 to 9. Partials at or above the same upper limit as [`pitches`](#pitches) are inaudible and are dropped without a message.
 
 Cannot be combined with [`levels`](#levels) or [`ratios`](#ratios), which set the count themselves.
 

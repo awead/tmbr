@@ -3,7 +3,8 @@ use rodio::{ChannelCount, Player, SampleRate, Source};
 use serde::Deserialize;
 use std::{error::Error, f64::consts::TAU, num::NonZero, path::PathBuf, time::Duration};
 
-const RATE: u32 = 48_000;
+/// Partials at or above this are inaudible and are dropped.
+const MAX_HZ: f64 = 24_000.0;
 /// Fade at each end, so the tone doesn't start or stop with a click.
 const FADE_SECS: f64 = 0.01;
 /// Wait before exiting: rodio reports the end when the last buffer is handed over, not played.
@@ -94,10 +95,12 @@ struct Tone {
     partials: Vec<(f64, f64, f64)>,
     position: u64,
     length: u64,
+    rate: SampleRate,
 }
 
 impl Tone {
-    fn new(args: Args, file: Args) -> Result<Self, String> {
+    /// `rate` should be the device's own: rodio's rate conversion distorts high partials.
+    fn new(args: Args, file: Args, rate: SampleRate) -> Result<Self, String> {
         if file.levels.is_some() && (file.overtones.is_some() || file.rolloff.is_some()) {
             return Err("config file: levels cannot be combined with overtones or rolloff".into());
         }
@@ -131,10 +134,11 @@ impl Tone {
             None => args.inharmonicity.or(file.inharmonicity).unwrap_or(0.0),
         };
 
-        let nyquist = f64::from(RATE) / 2.0;
-        if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= 1.0 && hz < nyquist) {
+        // At or above half the sample rate, partials would alias to wrong pitches.
+        let max_hz = MAX_HZ.min(f64::from(rate.get()) / 2.0);
+        if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= 1.0 && hz < max_hz) {
             return Err(format!(
-                "pitches must be one or more values from 1 to below {nyquist} Hz"
+                "pitches must be one or more values from 1 to below {max_hz} Hz"
             ));
         }
         if !(0.0..=1.0).contains(&volume) {
@@ -185,7 +189,6 @@ impl Tone {
             .or(ratios)
             .map_or(u64::from(overtones) + 1, |list| list.len() as u64);
 
-        // Harmonics at or above Nyquist are inaudible and would alias to wrong pitches.
         let mut partials: Vec<_> = pitches
             .iter()
             .flat_map(|&hz| {
@@ -201,15 +204,15 @@ impl Tone {
                         (hz * ratio, level, decay_rate * ratio)
                     })
                     // A series only rises, so stop at the first one; ratios can be in any order.
-                    .take_while(move |&(hz, ..)| ratios.is_some() || hz < nyquist)
-                    .filter(move |&(hz, ..)| hz < nyquist)
+                    .take_while(move |&(hz, ..)| ratios.is_some() || hz < max_hz)
+                    .filter(move |&(hz, ..)| hz < max_hz)
             })
             .collect();
         // Scale so the sum of all partials can never exceed `volume` and clip.
         let total: f64 = partials.iter().map(|&(_, amplitude, _)| amplitude).sum();
         if !(total.is_finite() && total > 0.0) {
             return Err(format!(
-                "nothing to play: at least one partial below {nyquist} Hz needs a level above 0"
+                "nothing to play: at least one partial below {max_hz} Hz needs a level above 0"
             ));
         }
         for (_, amplitude, _) in &mut partials {
@@ -219,7 +222,8 @@ impl Tone {
         Ok(Self {
             partials,
             position: 0,
-            length: (duration * f64::from(RATE)).ceil() as u64,
+            length: (duration * f64::from(rate.get())).ceil() as u64,
+            rate,
         })
     }
 }
@@ -231,16 +235,17 @@ impl Iterator for Tone {
         if self.position >= self.length {
             return None;
         }
-        let secs = self.position as f64 / f64::from(RATE);
-        let remaining = (self.length - self.position) as f64 / f64::from(RATE);
+        let rate = f64::from(self.rate.get());
+        let secs = self.position as f64 / rate;
+        let remaining = (self.length - self.position) as f64 / rate;
         let fade = (secs.min(remaining) / FADE_SECS).min(1.0);
         self.position += 1;
 
         let sum: f64 = self
             .partials
             .iter()
-            .map(|&(hz, amplitude, rate)| {
-                amplitude * (-rate * secs).exp() * (TAU * hz * secs).sin()
+            .map(|&(hz, amplitude, decay_rate)| {
+                amplitude * (-decay_rate * secs).exp() * (TAU * hz * secs).sin()
             })
             .sum();
         Some((sum * fade) as rodio::Sample)
@@ -255,7 +260,7 @@ impl Source for Tone {
         NonZero::<u16>::MIN
     }
     fn sample_rate(&self) -> SampleRate {
-        NonZero::new(RATE).unwrap()
+        self.rate
     }
     fn total_duration(&self) -> Option<Duration> {
         None
@@ -279,10 +284,10 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         None => Args::default(),
     };
-    let tone = Tone::new(args, file)?;
 
     let mut sink = rodio::DeviceSinkBuilder::open_default_sink()?;
     sink.log_on_drop(false);
+    let tone = Tone::new(args, file, sink.config().sample_rate())?;
     let player = Player::connect_new(sink.mixer());
     player.append(tone);
     player.sleep_until_end();
@@ -295,9 +300,15 @@ mod tests {
     use super::*;
     use clap::CommandFactory;
 
+    const RATE: u32 = 48_000;
+
+    fn rate(hz: u32) -> SampleRate {
+        NonZero::new(hz).unwrap()
+    }
+
     fn tone(cli: &str, file: &str) -> Result<Tone, String> {
         let args = Args::parse_from(format!("tmbr {cli}").split_whitespace());
-        Tone::new(args, toml::from_str(file).unwrap())
+        Tone::new(args, toml::from_str(file).unwrap(), rate(RATE))
     }
 
     #[test]
@@ -349,7 +360,7 @@ mod tests {
 
     #[test]
     fn rejects_bad_levels() {
-        // The last one has its only audible level above Nyquist.
+        // The last one has its only audible level above the limit.
         for cli in [
             "-l 0,0",
             "-l NaN",
@@ -393,7 +404,7 @@ mod tests {
         ];
         assert_eq!(partials("", bell), expected);
         assert_eq!(partials("-l 0,1,1", bell)[1], (50.0, 0.5, 0.0));
-        // Partials above Nyquist are dropped wherever they are in the list.
+        // Partials above the limit are dropped wherever they are in the list.
         assert_eq!(partials("--ratios 1,500,2", bell).len(), 2);
         // The command line wins in both directions.
         assert_eq!(partials("-o 4", bell).len(), 5);
@@ -439,7 +450,7 @@ mod tests {
             for config in &configs {
                 let result = toml::from_str(config)
                     .map_err(|e| e.to_string())
-                    .and_then(|file| Tone::new(Args::default(), file));
+                    .and_then(|file| Tone::new(Args::default(), file, rate(RATE)));
                 assert!(result.is_ok(), "{config}\n{:?}", result.err());
             }
 
@@ -455,7 +466,7 @@ mod tests {
                             Some(_) => toml::from_str(configs[0]).unwrap(),
                             None => Args::default(),
                         };
-                        Tone::new(args, file)
+                        Tone::new(args, file, rate(RATE))
                     });
                 assert!(result.is_ok(), "{example}\n{:?}", result.err());
             }
@@ -479,8 +490,31 @@ mod tests {
     }
 
     #[test]
-    fn drops_harmonics_above_nyquist() {
+    fn drops_harmonics_above_max_hz() {
         assert_eq!(tone("-p 10000 -o 8", "").unwrap().partials.len(), 2);
+    }
+
+    #[test]
+    fn follows_the_device_rate() {
+        let at = |hz| {
+            let args = Args::parse_from(["tmbr", "-p", "7500", "-o", "8", "-d", "1"]);
+            Tone::new(args, Args::default(), rate(hz)).unwrap()
+        };
+        // Limits are 22050 Hz, and 24000 Hz however fast the device is.
+        assert_eq!(at(44_100).partials.len(), 2);
+        assert_eq!(at(96_000).partials.len(), 3);
+        for hz in [44_100, 96_000] {
+            assert_eq!(at(hz).sample_rate().get(), hz);
+            let samples: Vec<_> = at(hz).map(f64::from).collect();
+            assert_eq!(samples.len(), hz as usize);
+            // Amplitude of the wave at `f` Hz: the pitch must not shift with the rate.
+            let level = |f: f64| -> f64 {
+                let step = TAU * f / f64::from(hz);
+                let wave = samples.iter().enumerate();
+                2.0 * wave.map(|(i, s)| s * (step * i as f64).sin()).sum::<f64>() / f64::from(hz)
+            };
+            assert!(level(7500.0) > 0.1 && level(7600.0).abs() < 0.001);
+        }
     }
 
     #[test]
