@@ -81,6 +81,8 @@ How many overtones play above each fundamental. More of them sound brighter and 
 
 The fundamental is not counted, so 8 overtones means harmonics 1 to 9. Partials at or above the same upper limit as [`pitches`](#pitches) are inaudible and are dropped without a message.
 
+Avoid more than about 1000 overtones in total, counting those of every pitch. The sound can stutter if the computer can't keep up, especially with FM or on an audio device with a high sample rate.
+
 Cannot be combined with [`levels`](#levels) or [`ratios`](#ratios), which set the count themselves.
 
 ## rolloff
@@ -325,14 +327,15 @@ How far apart the notes of a chord are in stereo. The first pitch is on the left
 |---|---|
 | 0 | All notes in the center |
 | 0.5 | Clearly apart, but every note is in both speakers |
-| 1 | The first note only on the left, the last only on the right |
+| 1 | The first note only on the left, the last only on the right, if [`overtone-spread`](#overtone-spread) is 0 |
 
-    tmbr -p 220,277.18,329.63 --pitch-spread 1
-    tmbr -p 277.18,220,329.63 --pitch-spread 1     # lowest note in the center
+    tmbr -p 220,277.18,329.63 --pitch-spread 1 --overtone-spread 0     # outer notes on one side each
+    tmbr -p 277.18,220,329.63 --pitch-spread 1                         # lowest note in the center
 
 Any value from 0 to 1 works, and it can be combined with every other setting. It does nothing with a single pitch, which is always in the center, or with [`mono`](#mono).
 
 - Only the loudness differs between left and right, so the notes stay exactly in tune.
+- With the default `overtone-spread` of 0.5, some overtones of the outer notes reach the other side even at 1.
 - Avoid values near 1 with only two notes on headphones, unless you want one note in each ear.
 
 ## overtone-spread

@@ -19,7 +19,8 @@ use std::{
 use stereo::{Stereo, gains};
 use subtractive::Filter;
 
-/// Lowest pitch: about the limit of hearing, and keeps the partial count playable in real time.
+/// Lowest pitch: about the limit of hearing. It also keeps a pitch under 1200 harmonics, which
+/// usually play in real time, but not with FM at high sample rates.
 const MIN_HZ: f64 = 20.0;
 /// Partials at or above this are inaudible and are dropped.
 const MAX_HZ: f64 = 24_000.0;
