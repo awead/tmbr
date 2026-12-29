@@ -41,11 +41,11 @@ fn stretch(n: f64, inharmonicity: f64) -> f64 {
     ((1.0 + inharmonicity * n * n) / (1.0 + inharmonicity)).sqrt()
 }
 
-/// Returns the exponential rate per second that takes a partial to silence in `decay` seconds.
+/// Returns the exponential rate per second that fades a value to nothing in `decay` seconds.
 ///
-/// Silence is -60 dB, a thousandth of the starting amplitude. A `decay` of 0 means a steady tone,
-/// so its rate is 0.
-fn decay_rate(decay: f64) -> f64 {
+/// Nothing is -60 dB, a thousandth of the starting value. A `decay` of 0 means no fade, so its rate
+/// is 0.
+pub fn decay_rate(decay: f64) -> f64 {
     if decay > 0.0 {
         1000f64.ln() / decay
     } else {

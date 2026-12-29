@@ -95,6 +95,11 @@ struct Args {
     /// Combine with -o 0 for classic FM. 0 = off [default: 0]
     #[arg(long)]
     fm_depth: Option<f64>,
+
+    /// Seconds for the FM modulation to fade away, so the sound mellows as it rings; 0 = constant
+    /// [default: 0]
+    #[arg(long)]
+    fm_decay: Option<f64>,
 }
 
 impl Args {
@@ -146,6 +151,7 @@ impl Args {
             release: self.release.or(file.release),
             fm_ratio: self.fm_ratio.or(file.fm_ratio),
             fm_depth: self.fm_depth.or(file.fm_depth),
+            fm_decay: self.fm_decay.or(file.fm_decay),
         })
     }
 }
@@ -653,6 +659,21 @@ mod tests {
         }
     }
 
+    /// The modulator peaks a quarter of the way through each cycle, here after 500.25 cycles, when
+    /// the depth is down 30 dB. In the last second only the plain sine is left, at full volume.
+    #[test]
+    fn fm_decay_fades_the_depth_only() {
+        let make = || tone("-p 1000 -o 0 -v 1 -d 2.1 --fm-depth 4", "fm-decay = 1").unwrap();
+        let phase = make().modulators[0].phase(0.50025);
+        assert!((phase - 4.0 * 0.0316).abs() < 0.001);
+
+        let samples: Vec<_> = make().map(f64::from).collect();
+        let second = RATE as usize;
+        assert!(level(&samples[..second], 2000.0).abs() > 0.05);
+        let end = &samples[second..2 * second];
+        assert!(level(end, 1000.0) > 0.99 && level(end, 2000.0).abs() < 0.001);
+    }
+
     /// Sidebands at 25000 and 30000 Hz would alias to 23000 and 18000 Hz.
     #[test]
     fn fm_depth_is_limited_to_prevent_aliasing() {
@@ -686,6 +707,8 @@ mod tests {
             "--fm-ratio inf",
             "--fm-depth inf",
             "--fm-depth=-1",
+            "--fm-decay inf",
+            "--fm-decay=-1",
         ] {
             assert!(tone(cli, "").is_err(), "{cli}");
         }

@@ -3,7 +3,7 @@
 //! This adds new frequencies, called sidebands, at every multiple of the modulator's frequency
 //! above and below the partial.
 
-use crate::Args;
+use crate::{Args, additive::decay_rate};
 use std::f64::consts::{E, TAU};
 
 /// Loudest a sideband above the frequency limit may be, relative to its partial: -60 dB.
@@ -21,8 +21,10 @@ fn max_depth(k: f64) -> f64 {
 pub struct Fm {
     /// Frequency of the modulator as a multiple of the pitch.
     ratio: f64,
-    /// Greatest phase shift in radians; 0 turns FM off.
+    /// Greatest phase shift in radians at the start; 0 turns FM off.
     depth: f64,
+    /// Exponential decay rate per second of the depth.
+    decay_rate: f64,
 }
 
 impl Fm {
@@ -34,13 +36,21 @@ impl Fm {
     pub fn new(args: &Args) -> Result<Self, String> {
         let ratio = args.fm_ratio.unwrap_or(1.0);
         let depth = args.fm_depth.unwrap_or(0.0);
+        let decay = args.fm_decay.unwrap_or(0.0);
         if !(ratio.is_finite() && ratio > 0.0) {
             return Err("fm-ratio must be greater than 0".into());
         }
         if !(depth.is_finite() && depth >= 0.0) {
             return Err("fm-depth must be 0 or greater".into());
         }
-        Ok(Self { ratio, depth })
+        if !(decay.is_finite() && decay >= 0.0) {
+            return Err("fm-decay must be 0 or greater".into());
+        }
+        Ok(Self {
+            ratio,
+            depth,
+            decay_rate: decay_rate(decay),
+        })
     }
 
     /// Returns the modulator for a partial at `hz` that belongs to `pitch`.
@@ -53,6 +63,7 @@ impl Fm {
         Modulator {
             hz: modulator_hz,
             depth: self.depth.min(max_depth(first_too_high)),
+            decay_rate: self.decay_rate,
         }
     }
 }
@@ -61,8 +72,10 @@ impl Fm {
 pub struct Modulator {
     /// Frequency in Hz.
     hz: f64,
-    /// Greatest phase shift in radians.
+    /// Greatest phase shift in radians at the start.
     depth: f64,
+    /// Exponential decay rate per second of the depth.
+    decay_rate: f64,
 }
 
 impl Modulator {
@@ -73,6 +86,6 @@ impl Modulator {
         if self.depth == 0.0 {
             return 0.0;
         }
-        self.depth * (TAU * self.hz * secs).sin()
+        self.depth * (-self.decay_rate * secs).exp() * (TAU * self.hz * secs).sin()
     }
 }
