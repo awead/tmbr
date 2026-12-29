@@ -66,6 +66,11 @@ struct Args {
     /// listed don't play. Replaces overtones and rolloff
     #[arg(short, long, value_delimiter = ',', conflicts_with_all = ["overtones", "rolloff"])]
     levels: Option<Vec<f64>>,
+
+    /// Stretch overtones sharp like a stiff string, 0 = exact multiples, 0.0005 = roughly a piano
+    /// [default: 0]
+    #[arg(short, long)]
+    inharmonicity: Option<f64>,
 }
 
 struct Tone {
@@ -90,6 +95,7 @@ impl Tone {
         let duration = args.duration.or(file.duration).unwrap_or(2.0);
         let rolloff = args.rolloff.or(file.rolloff).unwrap_or(1.0);
         let harmonics = args.harmonics.or(file.harmonics).unwrap_or(Harmonics::All);
+        let inharmonicity = args.inharmonicity.or(file.inharmonicity).unwrap_or(0.0);
 
         let nyquist = f64::from(RATE) / 2.0;
         if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= 1.0 && hz < nyquist) {
@@ -107,6 +113,9 @@ impl Tone {
             return Err("rolloff must be 0 or greater".into());
         }
 
+        if !(inharmonicity.is_finite() && inharmonicity >= 0.0) {
+            return Err("inharmonicity must be 0 or greater".into());
+        }
         if let Some(levels) = &levels
             && (levels.is_empty() || !levels.iter().all(|&level| level >= 0.0))
         {
@@ -124,7 +133,10 @@ impl Tone {
                     .map(move |i| {
                         let n = harmonics.number(i);
                         let level = levels.map_or(n.powf(-rolloff), |levels| levels[i as usize]);
-                        (hz * n, level)
+                        // Stiff string formula, scaled to keep the fundamental on pitch.
+                        let stretch =
+                            ((1.0 + inharmonicity * n * n) / (1.0 + inharmonicity)).sqrt();
+                        (hz * n * stretch, level)
                     })
                     .take_while(|&(hz, _)| hz < nyquist)
             })
@@ -240,6 +252,17 @@ mod tests {
     }
 
     #[test]
+    fn inharmonicity_stretches_overtones_only() {
+        let partials = tone("-p 100 -o 2", "inharmonicity = 0.01")
+            .unwrap()
+            .partials;
+        assert_eq!(partials[0].0, 100.0);
+        // 200 * sqrt(1.04 / 1.01) and 300 * sqrt(1.09 / 1.01)
+        assert!((partials[1].0 - 202.948).abs() < 0.001);
+        assert!((partials[2].0 - 311.655).abs() < 0.001);
+    }
+
+    #[test]
     fn custom_levels_replace_the_formula() {
         let file = "volume = 1\nlevels = [2, 0, 6]";
         let partials = |cli| tone(cli, file).unwrap().partials;
@@ -302,6 +325,8 @@ mod tests {
             "-d 0",
             "-d inf",
             "--rolloff=-1",
+            "-i inf",
+            "--inharmonicity=-1",
         ] {
             assert!(tone(cli, "").is_err(), "{cli}");
         }
