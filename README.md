@@ -13,6 +13,8 @@ Plays one or more pitches, each with its harmonic overtone series.
     tmbr -p 220 -o 12 --decay 3 -d 3            # rings out like a plucked string
     tmbr --config chord.toml --volume 0.5       # options override the file
 
+See [Settings](docs/settings.md) for every option in detail and [Sounds](docs/sounds.md) for recipes: strings, bells, organs, drums and more.
+
 Config file (every key is optional):
 
 ```toml

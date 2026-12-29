@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`tmbr` is a Rust command line tool that plays one or more pitches, each with its harmonic overtone series. All code and tests are in `src/main.rs`; usage is in `README.md`.
+`tmbr` is a Rust command line tool that plays one or more pitches, each with its harmonic overtone series. All code and tests are in `src/main.rs`; usage is in `README.md`, with details and sound recipes in `docs/`.
 
 ## Checks
 
@@ -17,9 +17,19 @@ Tests make no sound and need no audio device. Running the binary plays through t
 - `Args` is both the clap parser and the TOML config schema. Precedence is command line, then file, then default.
 - `Tone::new` applies defaults, validates, and computes the partials. `Tone` then generates samples lazily as a `rodio::Source`, so long durations use no extra memory.
 
+## Documentation
+
+Docs must stay current with the code. A change to what a user can type, hear or see is not done until `docs/` is updated in the same commit:
+
+- `docs/settings.md`: every option, with its default, accepted values, what it can't be combined with, and examples. Update it when any of these change, including when an option is renamed or removed.
+- `docs/sounds.md`: recipes. Fix any that the change breaks or makes sound different, and add one when a new option makes a new kind of sound possible.
+- `README.md`: the short overview and config example.
+
+`cargo test` fails if an option has no `## <name>` section in `docs/settings.md`, or if a documented `tmbr` command or TOML block is invalid. It cannot tell whether the descriptions, defaults or sounds are still right, so check those yourself. In each page, `--config` examples are tested against the first TOML block. If a change needs no docs update, say so when you report it.
+
 ## Rules
 
-- A new option needs: an `Option<T>` field in `Args`, its merge, default and validation in `Tone::new`, the default in its doc comment (that is the `--help` text), and the README's config example.
+- A new option needs: an `Option<T>` field in `Args`, its merge, default and validation in `Tone::new`, the default in its doc comment (that is the `--help` text), and the docs above.
 - Keep fields in `Args` as `Option`. A clap `default_value` would always override the config file.
 - Overtone count excludes the fundamental: `overtones = 8` means harmonics 1 to 9, or 1, 3, ... 17 with `harmonics = "odd"`.
 - `levels` replaces `overtones` and `rolloff`; `ratios` replaces `overtones`, `harmonics` and `inharmonicity`. Setting both in one place is an error; across the two, the command line wins.

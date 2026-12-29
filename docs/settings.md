@@ -1,0 +1,187 @@
+# Settings
+
+Every setting works as a command line option and as a key in a TOML config file, using the long name. All are optional. For complete recipes, see [Sounds](sounds.md).
+
+| Setting | Short | Default | Controls |
+|---|---|---|---|
+| [`pitches`](#pitches) | `-p` | 440 | Which notes play |
+| [`duration`](#duration) | `-d` | 2 | How long the sound lasts |
+| [`volume`](#volume) | `-v` | 0.3 | Overall loudness |
+| [`overtones`](#overtones) | `-o` | 8 | How many overtones each pitch has |
+| [`rolloff`](#rolloff) | `-r` | 1 | How much quieter higher overtones are |
+| [`harmonics`](#harmonics) | | all | All, odd or even harmonics |
+| [`levels`](#levels) | `-l` | | Your own level for each overtone |
+| [`inharmonicity`](#inharmonicity) | `-i` | 0 | Stretches overtones sharp |
+| [`ratios`](#ratios) | | | Your own frequency for each overtone |
+| [`decay`](#decay) | | 0 | How the sound rings out |
+| [`config`](#config-file) | `-c` | | Config file to read (command line only) |
+
+A few terms:
+
+- **Fundamental:** the pitch you ask for.
+- **Harmonic:** a whole multiple of the fundamental. Harmonic 1 is the fundamental, harmonic 2 is an octave up.
+- **Overtone:** anything above the fundamental. The first overtone is harmonic 2.
+- **Partial:** any single frequency in the sound, whether or not it is a whole multiple.
+
+## pitches
+
+The fundamentals in Hz, comma separated. They all play at once, and every other setting applies to each of them.
+
+    tmbr -p 440                      # one note, A4
+    tmbr -p 261.63,329.63,392        # C major chord
+    tmbr -p 220,222                  # slightly out of tune, so it pulses twice a second
+
+Each must be at least 1 Hz and below 24000 Hz. Notes from middle C up:
+
+| C4 | D4 | E4 | F4 | G4 | A4 | B4 | C5 |
+|---|---|---|---|---|---|---|---|
+| 261.63 | 293.66 | 329.63 | 349.23 | 392.00 | 440.00 | 493.88 | 523.25 |
+
+Double a value to go up an octave, halve it to go down. Multiply by 1.05946 to go up a semitone.
+
+## duration
+
+Length in seconds, above 0. Fractions are fine.
+
+    tmbr -d 0.25
+
+The sound always stops here, even if [`decay`](#decay) has not finished. A 10 ms fade at each end prevents clicks.
+
+## volume
+
+Peak level from 0 (silent) to 1 (the loudest possible without distortion).
+
+    tmbr -v 0.1
+
+This caps the whole mix. Adding pitches or overtones never distorts, but each one gets quieter to make room, so a rich sound can seem quieter than a plain one at the same volume.
+
+## overtones
+
+How many overtones play above each fundamental. More of them sound brighter and buzzier.
+
+    tmbr -p 220 -o 0                 # pure sine wave
+    tmbr -p 220 -o 3                 # soft and round
+    tmbr -p 220 -o 40                # bright and buzzy
+
+The fundamental is not counted, so 8 overtones means harmonics 1 to 9. Partials at 24000 Hz or above are inaudible and are dropped without a message.
+
+Cannot be combined with [`levels`](#levels) or [`ratios`](#ratios), which set the count themselves.
+
+## rolloff
+
+How quickly overtones get quieter as they go up. Harmonic *n* has amplitude 1/*n*^rolloff.
+
+| Rolloff | Harmonic 1 | 2 | 3 | 4 | Character |
+|---|---|---|---|---|---|
+| 0 | 1 | 1 | 1 | 1 | Harsh, thin buzz |
+| 0.5 | 1 | 0.71 | 0.58 | 0.5 | Bright, cutting |
+| 1 | 1 | 0.5 | 0.33 | 0.25 | Full, like a string or brass |
+| 2 | 1 | 0.25 | 0.11 | 0.06 | Mellow, flute-like |
+
+    tmbr -p 220 -o 20 -r 0.5
+    tmbr -p 220 -o 20 -r 2
+
+Any value of 0 or more works. With [`ratios`](#ratios), the ratio takes the place of *n*, so partials below the pitch are louder than it. Cannot be combined with [`levels`](#levels).
+
+## harmonics
+
+Which harmonics the overtones use. The fundamental always plays.
+
+| Value | 3 overtones on 100 Hz | Character |
+|---|---|---|
+| `all` | 100, 200, 300, 400 | Full |
+| `odd` | 100, 300, 500, 700 | Hollow, woody |
+| `even` | 100, 200, 400, 600 | Clear, octave-heavy |
+
+    tmbr -p 220 --harmonics odd
+    tmbr -p 220 --harmonics even
+
+`overtones` still counts the overtones you hear, so odd and even series reach about twice as high. Cannot be combined with [`ratios`](#ratios).
+
+## levels
+
+Your own level for each partial, replacing `overtones` and `rolloff`. The first value is the fundamental and each one after it is the next overtone.
+
+    tmbr -p 220 -l 1,0.5,0.8,0.2     # harmonics 1 to 4
+    tmbr -p 220 -l 1,0,0.6,0,0.3     # 0 skips a harmonic
+    tmbr -p 220 -l 1,0.6,0.3 --harmonics odd    # harmonics 1, 3 and 5
+
+- Only the partials you list play.
+- Levels are relative: `1,0.5` and `2,1` sound the same. [`volume`](#volume) sets the loudness.
+- Values must be 0 or more, with at least one above 0.
+- With [`ratios`](#ratios), give exactly one level per ratio.
+
+## inharmonicity
+
+Stretches overtones sharp, as stiffness does in a real string. The fundamental stays on pitch, and higher overtones move further.
+
+How sharp each harmonic becomes, in cents (100 cents is a semitone):
+
+| Value | Harmonic 2 | 5 | 10 | 20 |
+|---|---|---|---|---|
+| 0.0001 | 0.3 | 2 | 9 | 34 |
+| 0.0005 | 1.3 | 10 | 42 | 157 |
+| 0.002 | 5.2 | 41 | 156 | 507 |
+| 0.01 | 25.3 | 185 | 591 | 1385 |
+
+    tmbr -p 110 -o 20 -i 0.0005 --decay 4 -d 4    # subtle, piano-like
+    tmbr -p 110 -o 20 -i 0.01 --decay 4 -d 4      # metallic
+
+Small values need plenty of overtones to be heard. Harmonic *n* plays at *n* × pitch × √((1 + B*n*²) / (1 + B)), where B is this setting.
+
+Any value of 0 or more works. Cannot be combined with [`ratios`](#ratios).
+
+## ratios
+
+The exact frequency of each partial as a multiple of the pitch, replacing `overtones`, `harmonics` and `inharmonicity`. Use it for bells, bars and drums, whose partials follow no simple series.
+
+    tmbr -p 440 --ratios 1,2.76,5.4,8.93 --decay 3 -d 3
+    tmbr -p 440 --ratios 0.5,1,2 -l 0.5,1,0.3
+
+- Only the ratios you list play. Include 1 to hear the pitch itself.
+- Values must be above 0, in any order. Ratios below 1 sound below the pitch.
+- Loudness follows [`rolloff`](#rolloff), or [`levels`](#levels) if you give one per ratio.
+
+## decay
+
+Seconds for the fundamental to ring out to silence (-60 dB, a thousandth of its starting level). 0 means a steady tone.
+
+    tmbr -p 220 -o 12 --decay 0.5 -d 0.5    # short pluck
+    tmbr -p 220 -o 12 --decay 5 -d 5        # long ring
+
+Higher partials fade faster: one at *n* times the pitch takes 1/*n* as long. With a decay of 4, harmonic 2 takes 2 seconds and harmonic 4 takes 1, so the sound starts bright and mellows. A partial at ratio 0.5 takes 8.
+
+Decay does not change the length of the sound. Set [`duration`](#duration) at least as long to hear the whole ring, or longer if you use ratios below 1.
+
+## Config file
+
+Save settings in a TOML file and pass it with `--config`:
+
+```toml
+# bell.toml
+pitches = [523.25]
+ratios = [0.5, 1, 1.2, 1.5, 2, 2.5, 3, 4]
+levels = [0.6, 1, 0.8, 0.4, 0.9, 0.3, 0.3, 0.2]
+decay = 4
+duration = 8
+```
+
+    tmbr --config bell.toml
+    tmbr --config bell.toml -p 392 -v 0.5    # same bell, lower and louder
+
+Lists use square brackets and `harmonics` needs quotes: `harmonics = "odd"`. Unknown keys are an error, so typos are caught.
+
+### Combining settings
+
+Some settings replace others. Using both on the command line, or both in the file, is an error:
+
+| Setting | Replaces |
+|---|---|
+| `levels` | `overtones`, `rolloff` |
+| `ratios` | `overtones`, `harmonics`, `inharmonicity` |
+
+When one is in the file and the other on the command line, the command line wins. With `bell.toml`, for example:
+
+- `-r 2` ignores the file's levels and keeps its ratios.
+- `-o 5` ignores both, giving a normal harmonic series.
+- `--ratios 1,2,3` keeps the file's 8 levels, which no longer match, so it is an error. Add `-l` or `-r` as well.

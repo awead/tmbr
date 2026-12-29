@@ -290,6 +290,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
 
     fn tone(cli: &str, file: &str) -> Result<Tone, String> {
         let args = Args::parse_from(format!("tmbr {cli}").split_whitespace());
@@ -413,6 +414,49 @@ mod tests {
         assert!(tone("", "ratios = []").is_err());
         assert!(tone("", "ratios = [1]\nharmonics = \"odd\"").is_err());
         assert!(Args::try_parse_from(["tmbr", "--ratios", "1", "-i", "0"]).is_err());
+    }
+
+    #[test]
+    fn docs_match_the_code() {
+        let settings = include_str!("../docs/settings.md");
+        for option in Args::command().get_arguments() {
+            let name = option.get_long().unwrap();
+            let heading = format!("## {name}");
+            let found = |line: &str| line.to_lowercase().starts_with(&heading);
+            assert!(settings.lines().any(found), "settings.md needs `{heading}`");
+        }
+
+        let sounds = include_str!("../docs/sounds.md");
+        for doc in [include_str!("../README.md"), settings, sounds] {
+            let configs: Vec<_> = doc
+                .split("```toml\n")
+                .skip(1)
+                .map(|rest| rest.split("```").next().unwrap())
+                .collect();
+            for config in &configs {
+                let result = toml::from_str(config)
+                    .map_err(|e| e.to_string())
+                    .and_then(|file| Tone::new(Args::default(), file));
+                assert!(result.is_ok(), "{config}\n{:?}", result.err());
+            }
+
+            let examples: Vec<_> = doc.lines().filter(|l| l.starts_with("    tmbr")).collect();
+            assert!(!examples.is_empty());
+            for example in examples {
+                let command = example.split('#').next().unwrap();
+                let result = Args::try_parse_from(command.split_whitespace())
+                    .map_err(|e| e.to_string())
+                    .and_then(|args| {
+                        // Examples with --config use the first config shown on the same page.
+                        let file = match args.config {
+                            Some(_) => toml::from_str(configs[0]).unwrap(),
+                            None => Args::default(),
+                        };
+                        Tone::new(args, file)
+                    });
+                assert!(result.is_ok(), "{example}\n{:?}", result.err());
+            }
+        }
     }
 
     #[test]

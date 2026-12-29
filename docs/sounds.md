@@ -1,0 +1,78 @@
+# Sounds
+
+Recipes to copy and adjust. Each setting is explained in [Settings](settings.md). These imitate the overtones of real instruments, not their every detail, so treat the names as a starting point.
+
+## How to shape a sound
+
+1. **Steady or ringing?** Leave `decay` off for organ and wind sounds. Set it for anything plucked or struck.
+2. **Which partials?** Strings and pipes use the normal series. Hollow sounds use `--harmonics odd`. Bells, bars and drums need `ratios`.
+3. **How bright?** Raise `overtones` or lower `rolloff` for brighter, the reverse for softer.
+4. **Fine tune** with `levels` when the formula is not close enough.
+
+## Basic waves
+
+The classic synthesizer waveforms, useful as reference points.
+
+    tmbr -p 220 -o 0                              # sine: pure, no overtones
+    tmbr -p 220 -o 60                             # sawtooth: full and buzzy
+    tmbr -p 220 -o 50 --harmonics odd             # square: hollow and buzzy
+    tmbr -p 220 -o 20 --harmonics odd -r 2        # triangle: hollow and soft
+
+## Steady sounds
+
+    tmbr -p 523.25 -l 1,0.3,0.1,0.03 -d 3                     # flute
+    tmbr -p 196 -o 10 --harmonics odd -d 3                    # clarinet
+    tmbr -p 233.08 -o 25 -r 0.7 -d 3                          # brass
+
+An organ stacks pipes at fixed multiples of the note, including one an octave below:
+
+    tmbr -p 261.63,329.63,392 --ratios 0.5,1,2,3,4,8 -l 0.6,1,0.7,0.4,0.4,0.2 -d 4
+
+Real wind and bowed instruments swell in at the start. `tmbr` has no attack setting, so these begin abruptly.
+
+## Plucked and struck strings
+
+    tmbr -p 196 -o 15 --decay 3 -d 3                          # guitar
+    tmbr -p 440 -o 6 -r 1.5 --decay 2 -d 2                    # harp
+    tmbr -p 130.81 -o 40 -r 0.4 --decay 4 -d 4                # harpsichord
+    tmbr -p 65.41 -o 30 -i 0.0005 --decay 8 -d 8              # low piano string
+
+Shorten `decay` to about 0.4 for a muted string.
+
+## Bells, bars and drums
+
+These are defined by their `ratios`.
+
+    tmbr -p 523.25 --ratios 0.5,1,1.2,1.5,2,2.5,3,4 -l 0.6,1,0.8,0.4,0.9,0.3,0.3,0.2 --decay 4 -d 8    # church bell
+    tmbr -p 1046.5 --ratios 1,2.76,5.4,8.93 --decay 3 -d 3                  # glockenspiel
+    tmbr -p 261.63 --ratios 1,4,10 -l 1,0.3,0.1 --decay 0.8 -d 0.8          # marimba
+    tmbr -p 110 --ratios 1,1.59,2.14,2.3,2.65,2.92 --decay 0.6 -d 0.6       # drum
+    tmbr -p 180 -o 25 -i 0.02 -r 0.5 --decay 4 -d 4                         # metallic clang
+
+- The church bell's 1.2 ratio is a minor third, which gives bells their dark color. Its 0.5 ratio is the low hum that outlasts everything else, hence the longer duration.
+- The glockenspiel ratios are those of a plain metal bar. Marimba bars are carved to bring the partials to about 1, 4 and 10, which sounds more in tune.
+
+## Chords and textures
+
+    tmbr -p 220,277.18,329.63 -o 12 --decay 4 -d 4            # plucked A major
+    tmbr -p 55,82.41,110 -o 20 -r 1.2 -d 10                   # drone
+    tmbr -p 220,220.7,219.4 -o 15 -d 6                        # chorus: one note, slightly detuned
+    tmbr -p 440,466.16 -o 10 -d 3                             # harsh semitone clash
+
+## Experiments
+
+**Missing fundamental.** Silence the pitch itself and you still hear it, because your ear infers it from the overtones:
+
+    tmbr -p 220 -l 1,1,1,1,1
+    tmbr -p 220 -l 0,1,1,1,1
+
+**Tuning by ear.** A pure fifth has a frequency ratio of exactly 3 to 2. The piano's fifth is slightly narrow, so its overtones pulse slowly:
+
+    tmbr -p 220,330 -o 10 -d 6                                # pure
+    tmbr -p 220,329.63 -o 10 -d 6                             # piano tuning
+
+**One change at a time.** The same note, moving from string to metal:
+
+    tmbr -p 110 -o 20 --decay 4 -d 4
+    tmbr -p 110 -o 20 -i 0.002 --decay 4 -d 4
+    tmbr -p 110 -o 20 -i 0.02 --decay 4 -d 4
