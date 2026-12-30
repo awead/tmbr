@@ -11,7 +11,7 @@ A groove is a TOML file with a tempo, a key, a chord sequence and any number of 
 
 To change the music while it plays, use a [live session](playing.md) instead, where the same keys are edited one at a time.
 
-`--volume` (`-v`) sets the loudness of the whole mix, from 0 to 1. The default is 1.
+`--volume` (`-v`) sets the loudness of the whole mix, from 0 to 1. The default is 1. `--sample-rate` sets the [sample rate](settings.md#sample-rate) of the audio device, such as 96000.
 
 ## A complete example
 
@@ -146,4 +146,4 @@ In a session, a layer keeps its sound as it was when you set it. After changing 
 
 ## Limits
 
-About 1000 sine waves can sound at once on a device at 48000 Hz, and fewer at higher rates. Every overtone is one, FM doubles that, each note's noise counts as one more, its `cutoff` and `low-cut` as three each, and notes that are still fading count too. A groove that could go above the limit is refused before it plays, and so is a change in a session.
+About 1000 sine waves can sound at once on a device at 48000 Hz, 500 at 96000 Hz and 250 at 192000 Hz. Every overtone is one, FM doubles that, each note's noise counts as one more, its `cutoff` and `low-cut` as three each, and notes that are still fading count too. A groove that could go above the limit is refused before it plays, and so is a change in a session.

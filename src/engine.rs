@@ -20,10 +20,10 @@ use std::{
     time::Duration,
 };
 
-/// Samples in a block, left and right together: about 20 ms.
+/// Samples in a block, left and right together: about 20 ms at 48000 Hz.
 const BLOCK: usize = 2048;
-/// Blocks generated ahead, about 0.2 seconds: enough to bridge delays on a busy computer.
-const AHEAD: usize = 10;
+/// Seconds generated ahead: enough to bridge delays on a busy computer.
+const AHEAD_SECS: f64 = 0.2;
 /// Most sine waves that may sound at once at 48000 Hz. They take about half of one fast core.
 const MAX_SINES: f64 = 1000.0;
 /// Most bars to look through for the heaviest moment of a layer.
@@ -32,9 +32,14 @@ const MAX_BARS: f64 = 1000.0;
 const RECOVERY_SECS: f64 = 0.5;
 /// Seconds that a change from silence to full volume takes, so that it doesn't click.
 const GLIDE_SECS: f64 = 0.1;
-/// Seconds that stopped music takes to fade. The blocks generated ahead must last longer than this,
-/// also at 192000 Hz, where they are only 0.05 seconds.
+/// Seconds that stopped music takes to fade. It must be less than [`AHEAD_SECS`], because nothing
+/// more is generated after a stop.
 const STOP_SECS: f64 = 0.04;
+
+/// Returns how many blocks to generate ahead at a sample rate.
+fn blocks_ahead(rate: SampleRate) -> usize {
+    (AHEAD_SECS * f64::from(rate.get()) * 2.0 / BLOCK as f64).ceil() as usize
+}
 
 /// Moves a gain one sample closer to its target, at a speed that takes `secs` from 0 to 1.
 fn glide(gain: f64, target: f64, secs: f64, rate: SampleRate) -> f64 {
@@ -105,8 +110,8 @@ fn playable(
     let limit = (MAX_SINES * 48_000.0 / f64::from(rate.get())).floor();
     if sines > limit {
         return Err(format!(
-            "too heavy to play: up to {sines} sine waves at once, and the limit is {limit}; \
-             use fewer overtones or notes, or a shorter release"
+            "too heavy to play: up to {sines} sine waves at once, and the limit is {limit} \
+             at {rate} Hz; use fewer overtones or notes, or a shorter release"
         ));
     }
     Ok(arrangement)
@@ -328,8 +333,9 @@ impl Player {
             bar: AtomicU64::new(0),
         });
         let shared = Arc::new(Shared::default());
-        let (blocks, ready) = sync_channel(AHEAD);
-        let (used, spent) = sync_channel(AHEAD + 2);
+        let ahead = blocks_ahead(rate);
+        let (blocks, ready) = sync_channel(ahead);
+        let (used, spent) = sync_channel(ahead + 2);
         mixer.add(Playback::new(ready, used, controls.clone(), rate));
         let generator = shared.clone();
         spawn(move || generator.generate(&blocks, &spent));
@@ -697,8 +703,12 @@ mod tests {
     /// The fade of stop is shorter than what is generated ahead, at any common sample rate.
     #[test]
     fn stop_fades_within_what_is_ready() {
-        let ready = (AHEAD * BLOCK / 2) as f64;
-        assert!(STOP_SECS < ready / 192_000.0);
+        const { assert!(STOP_SECS < AHEAD_SECS) };
+        for hz in [8_000, 44_100, 48_000, 96_000, 192_000, 384_000] {
+            let blocks = blocks_ahead(NonZero::new(hz).unwrap());
+            let ready = (blocks * BLOCK / 2) as f64 / f64::from(hz);
+            assert!(ready >= AHEAD_SECS, "{hz}");
+        }
     }
 
     /// A change cuts the notes of the layer it is about, and those of others ring on. Its level

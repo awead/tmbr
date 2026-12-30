@@ -1,6 +1,6 @@
 # Settings
 
-Every setting works as a command line option and as a key in a TOML config file, using the long name. All are optional. For complete recipes, see [Sounds](sounds.md).
+Every setting works as a command line option and as a key in a TOML config file, using the long name, except [`sample-rate`](#sample-rate) and [`config`](#config-file), which only work on the command line. All are optional. For complete recipes, see [Sounds](sounds.md).
 
 | Setting | Short | Default | Controls |
 |---|---|---|---|
@@ -28,6 +28,7 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`mono`](#mono) | | false | Same sound left and right |
 | [`pitch-spread`](#pitch-spread) | | 0.5 | How far apart the notes of a chord are |
 | [`overtone-spread`](#overtone-spread) | | 0.5 | How far overtones are moved left and right |
+| [`sample-rate`](#sample-rate) | | the device's | How many samples per second the audio device plays (command line only) |
 | [`config`](#config-file) | `-c` | | Config file to read (command line only) |
 
 A few terms:
@@ -399,6 +400,24 @@ Any value from 0 to 1 works, and it can be combined with every other setting. It
 - It needs overtones to move. With `-o 0` a single note sounds the same left and right, even with FM, because the frequencies FM adds stay with the partial they come from.
 - Avoid high values with only one or two overtones: there is nothing to balance the first one, so the sound leans to one side.
 - It adds to [`pitch-spread`](#pitch-spread), but nothing moves further than fully left or right.
+
+## sample-rate
+
+How many samples per second are generated and played, in Hz. By default `tmbr` uses the rate your audio device is set to.
+
+    tmbr --sample-rate 96000
+    tmbr -p 110 -o 30 --sample-rate 192000
+    tmbr groove grooves/night-drive.toml --sample-rate 96000
+    tmbr session --sample-rate 96000
+
+Any rate the default audio device supports works, often 44100, 48000, 88200, 96000, 176400 or 192000. If the device doesn't support it, that is an error and nothing plays. It can be combined with every other setting. It describes your device and not a sound, so it can't be in a config file or a groove, and a session keeps the rate it was started with.
+
+- On macOS this changes the setting of the device itself, for every program, and it stays after `tmbr` ends. To go back, give the old rate once, or use Audio MIDI Setup.
+- Avoid a higher rate if the sound stutters. Twice the rate is twice the work, so [grooves](grooves.md#limits) can have half as many sine waves at once.
+- Avoid rates below 48000 for bright sounds: only frequencies below half the rate can play.
+- A higher rate adds no overtones. Those from 24000 Hz are left out at any rate, because nobody can hear them.
+
+There is no setting for the bit depth. `tmbr` hands over 32-bit floating point samples where the device accepts them, as on macOS, which hold as much detail as 24-bit audio. The system converts them to the format the device is set to.
 
 ## Config file
 
