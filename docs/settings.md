@@ -128,7 +128,7 @@ Your own level for each partial, replacing `overtones` and `rolloff`. The first 
 
 - Only the partials you list play.
 - Levels are relative: `1,0.5` and `2,1` sound the same. [`volume`](#volume) sets the loudness.
-- Values must be 0 or more, with at least one above 0.
+- Values must be from 0 to 1000000, with at least one above 0.
 - With [`ratios`](#ratios), give exactly one level per ratio.
 
 ## inharmonicity

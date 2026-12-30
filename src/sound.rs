@@ -16,6 +16,8 @@ use std::{f64::consts::TAU, num::NonZero, time::Duration};
 pub const MIN_HZ: f64 = 20.0;
 /// Partials at or above this are inaudible and are dropped.
 const MAX_HZ: f64 = 24_000.0;
+/// How many sine waves a filter is as much work as, rounded up from measurements on one Mac.
+const FILTER_SINES: usize = 3;
 /// Fade at each end, so the tone doesn't start or stop with a click.
 const FADE_SECS: f64 = 0.01;
 /// The sounds that come with the program, by name.
@@ -357,10 +359,11 @@ impl Tone {
     }
 
     /// Returns how many sine waves have to be computed for each sample, which is most of the work.
-    /// Noise and each filter are about as much as one.
+    /// Noise is about as much as one, and each filter as [`FILTER_SINES`].
     pub fn sines(&self) -> usize {
         let modulated = self.modulators.iter().filter(|m| m.is_active()).count();
-        self.partials.len() + modulated + usize::from(self.noise.is_some()) + self.filters.len()
+        let noise = usize::from(self.noise.is_some());
+        self.partials.len() + modulated + noise + FILTER_SINES * self.filters.len()
     }
 
     /// Returns the volume at the current position, from 0 to 1, as set by attack and release.
@@ -544,6 +547,7 @@ mod tests {
             "-l NaN",
             "-l inf",
             "--levels=-1",
+            "-l 1000001",
             "-p 20000 -l 0,1",
         ] {
             assert!(tone(cli, "").is_err(), "{cli}");
@@ -820,7 +824,7 @@ mod tests {
     fn low_cut_and_cutoff_leave_the_middle() {
         let cli = "-p 100 -v 1 --ratios 1,10,100 -r 0 --mono -d 2.1";
         let tone = tone(cli, "low-cut = 400\ncutoff = 2500").unwrap();
-        assert_eq!(tone.sines(), 5);
+        assert_eq!(tone.sines(), 9);
         let samples = left(tone);
         let samples = &samples[RATE as usize..2 * RATE as usize];
         let middle = level(samples, 1000.0);

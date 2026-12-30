@@ -837,6 +837,7 @@ mod tests {
             "settings = { overtones = 600 }\noctave = 1\npattern = \"[1,1,1,1,1]\"",
             "settings = { release = 100, overtones = 30 }",
             "settings = { release = 1e9 }",
+            "settings = { levels = [1e308] }\npattern = \"[1,3,5]\"",
         ] {
             let pattern = if layer.contains("pattern") {
                 ""
