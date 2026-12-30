@@ -4,6 +4,8 @@ A session is music that keeps playing while it is changed. One person starts it 
 
     tmbr session        # in a terminal window of its own
 
+To use another [sample rate](settings.md#sample-rate) than the audio device is set to, add it, such as `--sample-rate 96000`.
+
 The window shows the bar, the music and what is planned. While it has the focus, these keys work:
 
 | Key | What it does |

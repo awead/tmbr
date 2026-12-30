@@ -19,6 +19,7 @@ Plays one or more pitches, each with its harmonic overtone series, in stereo or 
     tmbr -p 220,277.18,329.63 --pitch-spread 1         # notes spread from left to right
     tmbr -p 220 -o 20 --mono                           # same sound left and right
     tmbr --config chord.toml --volume 0.5              # options override the file
+    tmbr --sample-rate 96000                           # if your audio device supports it
 
 See [Settings](docs/settings.md) for every option in detail and [Sounds](docs/sounds.md) for recipes: strings, bells, organs, drums, wind and more. [References](docs/references.md) lists the web sources behind them.
 

@@ -66,7 +66,7 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 - `Tone` always generates two channels; mono makes them equal. A device with one channel must get mono, because rodio drops the right channel.
 - Apply the envelope after the filter, or its ringing ends in a click.
 - FM depth is limited per partial so that sidebands above the frequency limit stay below -60 dB; otherwise they alias.
-- Generate at the device's own sample rate; rodio's conversion distorts high partials.
+- Generate at the rate the device is opened with; rodio's conversion distorts high partials. `--sample-rate` changes the device's rate, and is in `Args` and the subcommands that play, not in `Options`, because it isn't part of a sound.
 - Drop partials at or above `MAX_HZ` or half the sample rate, whichever is lower; above half the rate they would alias to wrong pitches.
 - Start playback through `start`, not rodio's `Player`, which garbles the first 12 ms on devices that don't run at 48000 Hz.
 - Give the device `stream_error` when opening it; without it, losing the device leaves `run` waiting forever.

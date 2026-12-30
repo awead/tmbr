@@ -11,8 +11,11 @@ use command::{Reply, Request, Volume};
 use engine::Player;
 use library::Library;
 use rodio::{
-    DeviceSinkBuilder, MixerDeviceSink,
-    cpal::{self, ErrorKind},
+    DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, SampleRate,
+    cpal::{
+        self, BufferSize, ErrorKind,
+        traits::{DeviceTrait, HostTrait},
+    },
     mixer::Mixer,
 };
 use sound::{Options, Tone};
@@ -38,6 +41,11 @@ struct Args {
     #[arg(short, long)]
     config: Option<PathBuf>,
 
+    /// Samples per second, such as 96000. The audio device must support it, and may keep it
+    /// afterwards [default: the device's current rate]
+    #[arg(long, value_name = "HZ")]
+    sample_rate: Option<SampleRate>,
+
     /// The options for the sound.
     #[command(flatten)]
     options: Options,
@@ -54,10 +62,20 @@ enum Command {
         /// Loudness of the whole mix, 0.0 to 1.0
         #[arg(short, long, default_value_t = 1.0)]
         volume: f64,
+
+        /// Samples per second, such as 96000. The audio device must support it, and may keep it
+        /// afterwards [default: the device's current rate]
+        #[arg(long, value_name = "HZ")]
+        sample_rate: Option<SampleRate>,
     },
 
     /// Start a live session in this terminal window, for the commands below to play
-    Session,
+    Session {
+        /// Samples per second, such as 96000. The audio device must support it, and may keep it
+        /// afterwards [default: the device's current rate]
+        #[arg(long, value_name = "HZ")]
+        sample_rate: Option<SampleRate>,
+    },
 
     /// Change the music of the session: on the next bar, or at once while it is stopped
     Edit {
@@ -155,18 +173,53 @@ fn stream_error(error: cpal::Error) {
     }
 }
 
-/// Opens the default audio device.
-///
-/// If the default device doesn't open, rodio looks for another one. That one can't be given
-/// [`stream_error`], so losing it still leaves the program waiting.
+/// Returns how many pairs of samples the device should ask for at a time: 25 to 50 ms, but at most
+/// 4096, because many devices refuse more. rodio itself would ask for 8192 at 192000 Hz.
+fn buffer_size(rate: u32) -> u32 {
+    (rate / 40).next_power_of_two().min(4096)
+}
+
+/// Opens the default audio device, at its current sample rate if none is given.
 ///
 /// # Errors
 ///
-/// Fails if no audio device opens.
-fn open_device() -> Result<MixerDeviceSink, Box<dyn Error>> {
-    let mut sink = DeviceSinkBuilder::from_default_device()
-        .and_then(|device| device.with_error_callback(stream_error).open_stream())
-        .or_else(|_| DeviceSinkBuilder::open_default_sink())?;
+/// Fails if there is no device, or it doesn't open at this rate.
+fn open_default(rate: Option<SampleRate>) -> Result<MixerDeviceSink, DeviceSinkError> {
+    let device = cpal::default_host()
+        .default_output_device()
+        .ok_or(DeviceSinkError::NoDevice)?;
+    let current = device
+        .default_output_config()
+        .map_err(DeviceSinkError::DefaultSinkConfigError)?
+        .sample_rate();
+    let mut builder = DeviceSinkBuilder::from_device(device)?;
+    if let Some(rate) = rate {
+        builder = builder.with_sample_rate(rate);
+    }
+    let buffer = buffer_size(rate.map_or(current, SampleRate::get));
+    builder
+        .with_buffer_size(BufferSize::Fixed(buffer))
+        .with_error_callback(stream_error)
+        .open_stream()
+}
+
+/// Opens an audio device for playing.
+///
+/// If the default device doesn't open, rodio looks for another one, unless a rate was asked for,
+/// which that one might not have. The other one can't be given [`stream_error`], so losing it still
+/// leaves the program waiting.
+///
+/// # Errors
+///
+/// Fails if no audio device opens, or the default one doesn't open at the rate that was asked for.
+fn open_device(rate: Option<SampleRate>) -> Result<MixerDeviceSink, Box<dyn Error>> {
+    let mut sink = match (open_default(rate), rate) {
+        (Err(e), Some(rate)) => {
+            let reason = e.source().map_or(e.to_string(), ToString::to_string);
+            return Err(format!("the audio device doesn't open at {rate} Hz: {reason}").into());
+        }
+        (opened, _) => opened.or_else(|_| DeviceSinkBuilder::open_default_sink())?,
+    };
     sink.log_on_drop(false);
     Ok(sink)
 }
@@ -191,7 +244,7 @@ fn read(path: &Path) -> Result<String, String> {
 /// # Errors
 ///
 /// Fails if the file cannot be read or played, or no audio device opens.
-fn play_groove(path: &Path, volume: f64) -> Result<(), Box<dyn Error>> {
+fn play_groove(path: &Path, volume: f64, rate: Option<SampleRate>) -> Result<(), Box<dyn Error>> {
     let error = |e| format!("{}: {e}", path.display());
     if !(0.0..=1.0).contains(&volume) {
         return Err("volume must be between 0.0 and 1.0".into());
@@ -199,7 +252,7 @@ fn play_groove(path: &Path, volume: f64) -> Result<(), Box<dyn Error>> {
     let library = Library::new(library::directory()?);
     let sounds = |_: &str, name: &str| library.sound(name);
     let arrangement = Arrangement::parse(&read(path)?, &sounds).map_err(error)?;
-    let (_sink, mut player) = open_player()?;
+    let (_sink, mut player) = open_player(rate)?;
     player.controls().change_volume(|_| volume);
     player.play(player.check(arrangement).map_err(error)?);
     loop {
@@ -212,9 +265,9 @@ fn play_groove(path: &Path, volume: f64) -> Result<(), Box<dyn Error>> {
 ///
 /// # Errors
 ///
-/// Fails if no audio device opens.
-fn open_player() -> Result<(MixerDeviceSink, Player), Box<dyn Error>> {
-    let sink = open_device()?;
+/// Fails if [`open_device`] does.
+fn open_player(rate: Option<SampleRate>) -> Result<(MixerDeviceSink, Player), Box<dyn Error>> {
+    let sink = open_device(rate)?;
     let rate = sink.config().sample_rate();
     let player = Player::new(sink.mixer(), rate, needs_mono(&sink));
     Ok((sink, player))
@@ -225,10 +278,10 @@ fn open_player() -> Result<(MixerDeviceSink, Player), Box<dyn Error>> {
 /// # Errors
 ///
 /// Fails if a session is already running, or if the socket or an audio device doesn't open.
-fn run_session() -> Result<(), Box<dyn Error>> {
+fn run_session(rate: Option<SampleRate>) -> Result<(), Box<dyn Error>> {
     let socket = command::socket()?;
     let listener = session::open_socket(&socket)?;
-    let (_sink, player) = open_player()?;
+    let (_sink, player) = open_player(rate)?;
     session::run(player, &library::directory()?, listener);
     std::thread::sleep(DRAIN);
     std::fs::remove_file(socket)?;
@@ -256,8 +309,12 @@ fn ask(request: &Request) -> Result<(), Box<dyn Error>> {
 /// Fails if the subcommand does.
 fn run_command(command: Command) -> Result<(), Box<dyn Error>> {
     match command {
-        Command::Groove { file, volume } => play_groove(&file, volume),
-        Command::Session => run_session(),
+        Command::Groove {
+            file,
+            volume,
+            sample_rate,
+        } => play_groove(&file, volume, sample_rate),
+        Command::Session { sample_rate } => run_session(sample_rate),
         Command::Edit { edits, bars } => ask(&Request::Edit { edits, bars }),
         Command::Undo => ask(&Request::Undo),
         Command::Keep { name } => ask(&Request::Keep(name)),
@@ -293,7 +350,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         None => Options::default(),
     };
 
-    let sink = open_device()?;
+    let sink = open_device(args.sample_rate)?;
     if needs_mono(&sink) {
         args.options.mono = Some(true);
     }
@@ -308,7 +365,6 @@ mod tests {
     use super::*;
     use arrangement::tests::built_in;
     use clap::CommandFactory;
-    use rodio::SampleRate;
     use std::num::NonZero;
 
     /// Sample rate for tests that don't depend on one.
@@ -323,6 +379,13 @@ mod tests {
     fn player() -> Player {
         let (mixer, _) = rodio::mixer::mixer(NonZero::new(2).unwrap(), rate(RATE));
         Player::new(&mixer, rate(RATE), false)
+    }
+
+    /// The buffer is what rodio chooses at 48000 Hz, and no larger than devices accept at any rate.
+    #[test]
+    fn buffers_fit_the_device() {
+        let sizes = [44_100, 48_000, 96_000, 192_000, 384_000].map(buffer_size);
+        assert_eq!(sizes, [2048, 2048, 4096, 4096, 4096]);
     }
 
     /// Every option needs a section in settings.md, and every documented example must be valid.
