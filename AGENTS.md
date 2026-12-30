@@ -24,6 +24,7 @@ Tests make no sound and need no audio device. Running the binary plays through t
   - `src/sound/fm.rs`: `Fm` gives each partial a modulator, which shifts its phase.
   - `src/sound/unison.rs`: `Unison` makes several copies of each pitch, slightly out of tune.
   - `src/sound/movement.rs`: `Movement` moves the pitch of all partials and modulators together, for vibrato and glides, and the loudness, for tremolo.
+  - `src/sound/drive.rs`: `Drive` overdrives the sum of partials and noise, before the filters.
   - `src/sound/noise.rs`: `Noise` is added to the sum of all partials.
   - `src/sound/subtractive.rs`: `Filter` is a low-pass, band-pass or high-pass filter on that sum, so it works on any input wave. The cutoff of the first two can glide and wobble.
   - `src/sound/stereo.rs`: `Stereo` places each partial between left and right.
@@ -71,6 +72,7 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 - Apply the envelope after the filter, or its ringing ends in a click.
 - FM depth is limited per partial so that sidebands above the frequency limit stay below -60 dB; otherwise they alias.
 - Generate at the rate the device is opened with; rodio's conversion distorts high partials. `--sample-rate` changes the device's rate, and is in `Args` and the subcommands that play, not in `Options`, because it isn't part of a sound.
+- What bends the wave, as `Drive` does, adds frequencies without limit: work at a higher rate and measure what aliases, as `drive_does_not_alias` does.
 - Drop partials at or above `MAX_HZ` or half the sample rate, whichever is lower; above half the rate they would alias to wrong pitches.
 - Start playback through `start`, not rodio's `Player`, which garbles the first 12 ms on devices that don't run at 48000 Hz.
 - Give the device `stream_error` when opening it; without it, losing the device leaves `run` waiting forever.

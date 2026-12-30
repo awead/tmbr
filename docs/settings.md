@@ -30,6 +30,7 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`pitch-start`](#pitch-start) | | 0 | Where the pitch glides from |
 | [`pitch-time`](#pitch-time) | | 0.1 | How long that glide takes |
 | [`noise`](#noise) | | 0 | How much of the sound is hiss |
+| [`drive`](#drive) | | 0 | How far the sound is overdriven |
 | [`low-cut`](#low-cut) | | 0 | Filters out low frequencies |
 | [`cutoff`](#cutoff) | | 0 | Filters out high frequencies |
 | [`cutoff-type`](#cutoff-type) | | low | Whether the cutoff also filters out low frequencies |
@@ -88,7 +89,7 @@ Peak level from 0 (silent) to 1 (the loudest possible without distortion).
 
     tmbr -v 0.1
 
-This caps the whole mix, in the left and the right channel alike. Adding pitches, overtones or [`unison`](#unison) copies never distorts, but each one gets quieter to make room, so a rich sound can seem quieter than a plain one at the same volume.
+This caps the whole mix, in the left and the right channel alike. Adding pitches, overtones or [`unison`](#unison) copies never distorts, but each one gets quieter to make room, so a rich sound can seem quieter than a plain one at the same volume. [`drive`](#drive) distorts on purpose, and makes the sound louder without going above this level.
 
 ## overtones
 
@@ -196,8 +197,8 @@ How many copies of every pitch play at once, each slightly out of tune with the 
 
 It takes a whole number from 1 to 7, and can be combined with every other setting. [`detune`](#detune) sets how far out of tune the copies are, and [`unison-spread`](#unison-spread) how far apart they are in stereo.
 
-- Each copy has all the overtones and FM of the pitch. [`noise`](#noise) is not copied. [`vibrato`](#vibrato), [`tremolo`](#tremolo), glides and the filter act on all copies together.
-- The copies share the [`volume`](#volume), so that they can never distort, even when they all peak together. They rarely do, so the sound is usually quieter: 2 copies have on average about 71% of the level of one, 3 have 58% and 7 have 38%. Raise `volume` to make up for it or, in a groove, the layer's `level`.
+- Each copy has all the overtones and FM of the pitch. [`noise`](#noise) is not copied. [`vibrato`](#vibrato), [`tremolo`](#tremolo), glides, [`drive`](#drive) and the filter act on all copies together.
+- The copies share the [`volume`](#volume), so that they can never distort, even when they all peak together. They rarely do, so the sound is usually quieter: 2 copies have on average about 71% of the level of one, 3 have 58% and 7 have 38%. Raise `volume` to make up for it or, in a groove, the layer's `level`. With `drive` they lose less.
 - `noise` keeps its level, so it stands out more. Lower it if there is too much hiss.
 - The copies start at different points of their wave, so that a note doesn't start with a burst.
 - Avoid many copies of a sound with many overtones: 7 copies are 7 times the work, and the sound can stutter. See the advice in [`overtones`](#overtones). In a [groove](grooves.md#limits), where the number of sine waves is limited, use 3 copies or lower `overtones`.
@@ -236,6 +237,8 @@ Higher partials fade faster: one at *n* times the pitch takes 1/*n* as long. Wit
 Decay does not change the length of the sound. Set [`duration`](#duration) at least as long to hear the whole ring, or longer if you use ratios below 1.
 
 To let a sound fall to a level and hold there, use [`sustain`](#sustain). With both, the two multiply, so the sound still dies away.
+
+With [`drive`](#drive), the sound also gets cleaner as it rings, and seems to ring longer.
 
 ## attack
 
@@ -334,8 +337,8 @@ Seconds for the FM to fade away, to a thousandth of its starting depth. The soun
 Any value of 0 or more works, and it can be combined with every other setting. It does nothing until [`fm-depth`](#fm-depth) is above 0.
 
 - Most of the change comes early: the depth halves every tenth of this time.
-- It changes only the brightness. [`decay`](#decay) fades the loudness, and with `-o 0` it does not make the sound mellower, so ringing sounds usually need both.
-- Without `decay`, the sound settles into the plain partials and holds there. With `-o 0` that is a pure sine.
+- It changes only the brightness. [`decay`](#decay) fades the loudness, and with `-o 0` it does not make the sound mellower unless there is [`drive`](#drive), so ringing sounds usually need both.
+- Without `decay`, the sound settles into the plain partials and holds there. With `-o 0` and no `drive` that is a pure sine.
 
 ## vibrato
 
@@ -426,11 +429,42 @@ Adds white noise: a steady hiss without a pitch, with every frequency in it. Dru
 Any value from 0 to 1 works, and it can be combined with every other setting.
 
 - White noise is mostly high and harsh. Shape it with [`cutoff`](#cutoff) and [`low-cut`](#low-cut).
-- [`decay`](#decay) fades the noise as fast as the pitch itself, and FM doesn't change it.
-- It is the same left and right, so it is always in the center.
+- [`decay`](#decay) fades the noise as fast as the pitch itself. FM doesn't change it, but [`drive`](#drive) does.
+- It is the same left and right, so it is always in the center. With `drive`, a wide sound can move it a little.
 - Every sound gets different noise, so two drum hits are never exactly the same.
 - With a value of 1, `pitches` must still be valid, but it makes no difference.
 - On devices that run at 96000 Hz or more, part of the noise is too high to hear, so it seems quieter.
+
+## drive
+
+Overdrives the sound, like a tube amplifier turned up too far. The value is how far the sound is turned up before a soft curve rounds off its peaks, which adds overtones. Full level then stays at the [`volume`](#volume). 0 means no drive.
+
+| Drive | Harmonic 3 | 5 | Character |
+|---|---|---|---|
+| 0 | 0% | 0% | Clean |
+| 1 | 8% | 1% | Warm |
+| 3 | 22% | 8% | Gritty |
+| 10 | 31% | 17% | Fuzz, near a square wave |
+| 20 | 32% | 19% | Hardly more than 10 for a sine, but more for richer sounds |
+
+The percentages are what a sine at full level gets, compared with its fundamental.
+
+    tmbr -p 220 -o 0 --drive 1                                               # a warmer sine
+    tmbr -p 110,164.81,220 -o 12 --drive 6 --cutoff 3500 --mono -v 0.25      # power chord
+    tmbr -p 55 -o 3 --drive 15 --cutoff 1200 -v 0.25                         # fuzz bass
+
+Any value from 0 to 20 works, and it can be combined with every other setting. The curve is *x* / √(1 + *x*²), where *x* is the sound times this setting.
+
+- It acts on the whole sound: all pitches, overtones, [`unison`](#unison) copies, FM and [`noise`](#noise) together. [`low-cut`](#low-cut) and [`cutoff`](#cutoff) come after it, so use them to tame it.
+- [`attack`](#attack), [`sustain`](#sustain), [`release`](#release) and [`tremolo`](#tremolo) also come after it, so they change the loudness but not the grit.
+- [`decay`](#decay) comes before it: a ringing sound is grittiest at the start and cleans up as it fades. It also seems to ring longer, because drive lifts the quiet parts. If the end sounds cut off, add a `release`.
+- `volume` doesn't change the character, only the loudness. The peak never goes above it, but the average level rises, so a driven sound is louder. The richer the sound, the more it rises: with 12 overtones, it is about twice as high at 3 and 3 times at 10. Lower `volume` to make up for it.
+- A sound with many partials rarely comes near full level, so it needs more drive than a sine for the same grit.
+- The curve treats both halves of the wave alike, so on its own it adds only odd harmonics to a sine.
+- Several pitches are driven together, which adds the sums and differences of their frequencies. Fifths and octaves sound strong, as in the power chords of a guitar. Avoid much drive with thirds and closer notes, which get rough.
+- Left and right are driven separately, so [`mono`](#mono) and the spreads change the grit a little. Use `mono` to drive all of a chord together, as one amplifier does.
+- For pitches up to 5000 Hz, the false tones that come from adding overtones too high to play stay about 60 dB or more below the note. For this, drive leaves out the sound's own overtones from 0.43 times the [`sample-rate`](#sample-rate): 20640 Hz at 48000 and 18963 Hz at 44100. Pitches must be below that too. With much FM, high notes can still have false tones only about 35 to 45 dB below, so use less drive or [`fm-depth`](#fm-depth) there.
+- Sounds that are mostly `noise` get denser but hardly louder, and at low values even quieter, so leave their `volume` as it is.
 
 ## low-cut
 
@@ -451,7 +485,7 @@ The value is in Hz: 0, or from 20 to below the same upper limit as [`pitches`](#
 
 ## cutoff
 
-Subtractive synthesis starts with a rich sound and takes frequencies away. This puts the whole sound, with all its pitches, overtones and FM, through a low-pass filter, which keeps what is below the cutoff and increasingly removes what is above it. 0 means no filter. To remove what is below the cutoff as well, set [`cutoff-type`](#cutoff-type).
+Subtractive synthesis starts with a rich sound and takes frequencies away. This puts the whole sound, with all its pitches, overtones, FM and [`drive`](#drive), through a low-pass filter, which keeps what is below the cutoff and increasingly removes what is above it. 0 means no filter. To remove what is below the cutoff as well, set [`cutoff-type`](#cutoff-type).
 
     tmbr -p 110 -o 60 --cutoff 2000                 # slightly softened
     tmbr -p 110 -o 60 --cutoff 400                  # dark and muffled
@@ -465,7 +499,7 @@ How much is left at each frequency, with the default `cutoff-type` and [`resonan
 
 The value is in Hz: 0, or from 20 to below the same upper limit as [`pitches`](#pitches). It can be combined with every other setting.
 
-- The filter can only remove what is there, so give it plenty of overtones, FM or [`noise`](#noise). With few overtones it does little.
+- The filter can only remove what is there, so give it plenty of overtones, FM, `drive` or [`noise`](#noise). With few overtones it does little.
 - It stays at the same frequency whatever the pitch, so high notes lose more overtones than low ones.
 - It also stays the same for the whole sound unless you set [`cutoff-end`](#cutoff-end) or [`cutoff-wobble`](#cutoff-wobble).
 - Avoid cutoffs far below the pitch: the filter then removes nearly everything, and the sound is very quiet.
@@ -665,7 +699,7 @@ Any rate the default audio device supports works, often 44100, 48000, 88200, 960
 - On macOS this changes the setting of the device itself, for every program, and it stays after `tmbr` ends. To go back, give the old rate once, or use Audio MIDI Setup.
 - Avoid a higher rate if the sound stutters. Twice the rate is twice the work, so [grooves](grooves.md#limits) can have half as many sine waves at once.
 - Avoid rates below 48000 for bright sounds: only frequencies below half the rate can play.
-- A higher rate adds no overtones. Those from 24000 Hz are left out at any rate, because nobody can hear them.
+- A higher rate adds no overtones. Those from 24000 Hz are left out at any rate, because nobody can hear them. Only [`drive`](#drive) can add some above that, which are just as inaudible.
 
 There is no setting for the bit depth. `tmbr` hands over 32-bit floating point samples where the device accepts them, as on macOS, which hold as much detail as 24-bit audio. The system converts them to the format the device is set to.
 

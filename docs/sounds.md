@@ -9,10 +9,11 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 3. **How bright?** Raise `overtones` or lower `rolloff` for brighter, the reverse for softer.
 4. **Fine tune** with `levels` when the formula is not close enough.
 5. **Or let FM make the overtones.** Use `-o 0` with `fm-ratio` and `fm-depth` for electric and metallic sounds, and `fm-decay` to mellow them as they ring.
-6. **Too bright or too plain?** Add `cutoff` to take the top off any sound, `low-cut` to take the bottom off, `resonance` to make it nasal, and `cutoff-end` or `cutoff-wobble` to make it move. With `cutoff-type band`, the filter keeps only what is around the cutoff, for small and distant sounds.
-7. **Too stiff?** Add `vibrato` or `tremolo` to a steady sound, and `pitch-start` to let a note slide or a drum punch.
-8. **Too thin?** Add `unison` for several copies of each note, slightly out of tune, and set how much with `detune`.
-9. **Wide or narrow?** Sounds are stereo. Raise `overtone-spread` for a wider note, `pitch-spread` for a wider chord and `unison-spread` to pull the copies of `unison` apart, or use `mono` for none of it.
+6. **Too clean?** Add `drive`: about 1 for warmth, 3 for grit and 10 for fuzz. Lower `volume` with it, as it makes all but plain noise louder.
+7. **Too bright or too plain?** Add `cutoff` to take the top off any sound, `low-cut` to take the bottom off, `resonance` to make it nasal, and `cutoff-end` or `cutoff-wobble` to make it move. With `cutoff-type band`, the filter keeps only what is around the cutoff, for small and distant sounds.
+8. **Too stiff?** Add `vibrato` or `tremolo` to a steady sound, and `pitch-start` to let a note slide or a drum punch.
+9. **Too thin?** Add `unison` for several copies of each note, slightly out of tune, and set how much with `detune`.
+10. **Wide or narrow?** Sounds are stereo. Raise `overtone-spread` for a wider note, `pitch-spread` for a wider chord and `unison-spread` to pull the copies of `unison` apart, or use `mono` for none of it.
 
 ## Basic waves
 
@@ -130,6 +131,21 @@ Filtering makes these quieter than unfiltered sounds, so raise `volume` if neede
 - With 2 copies you hear a regular pulse, which suits the piano and the guitar. The pads and the lead have more, for an even shimmer.
 - A 12-string guitar has pairs of strings. The top two pairs are the same note twice, as here. In the lower four, one string is an octave higher: add that note, as in `-p 196,392`.
 - Copies multiply the work: the saw pad has 3 notes × 5 copies × 31 partials = 465 sine waves. In a groove, use 3 copies or fewer overtones, to leave room for other layers.
+
+## Driven sounds
+
+`drive` overdrives the whole sound, like an amplifier turned up too far, and the filters then tame it. It also makes the sound louder, so these have a lower `volume`:
+
+    tmbr -p 110,164.81,220 -o 15 --drive 8 --cutoff 3500 --decay 6 --release 0.3 --mono -v 0.25 -d 3                              # overdriven power chord
+    tmbr -p 55 -o 3 --drive 15 --cutoff 1200 --release 0.1 --mono -v 0.25 -d 1.5                                                  # fuzz bass
+    tmbr -p 261.63,392 --ratios 0.5,1,2,3,4,8 -l 0.6,1,0.7,0.4,0.4,0.2 --drive 3 --cutoff 4000 -v 0.25 -d 3                       # dirty organ
+    tmbr -p 55 -o 60 --drive 4 --cutoff 2500 --cutoff-end 200 --cutoff-time 0.3 --resonance 8 --release 0.05 -v 0.3 -d 0.5        # acid-style bass
+    tmbr -p 55 -o 0 --pitch-start 24 --pitch-time 0.05 --noise 0.1 --drive 5 --cutoff 3000 --decay 0.5 -d 0.5 --mono -v 0.3       # gritty kick
+    tmbr -p 220 -o 0 --fm-depth 1 --drive 2 --decay 4 --release 0.2 -d 4                                                          # electric piano through a warm amplifier
+
+- The power chord has no third, only a fifth and an octave. Add one, as in `-p 110,138.59,164.81`, to hear how rough it gets. For a full chord, use less drive.
+- The power chord, kick and electric piano clean up as they ring, because `decay` comes before the drive.
+- The acid-style bass has its filter after the drive, so the `resonance` whistles clearly on top of the grit.
 
 ## Moving sounds
 
