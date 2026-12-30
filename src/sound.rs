@@ -15,7 +15,7 @@ use rodio::{ChannelCount, SampleRate, Source};
 use serde::{Deserialize, Serialize};
 use std::{f64::consts::TAU, num::NonZero, time::Duration};
 use stereo::{Stereo, gains};
-use subtractive::Filter;
+use subtractive::{CutoffType, Filter};
 
 /// Lowest pitch: about the limit of hearing. It also keeps a pitch under 1200 harmonics, which
 /// usually play in real time, but not with FM at high sample rates.
@@ -24,6 +24,8 @@ pub const MIN_HZ: f64 = 20.0;
 const MAX_HZ: f64 = 24_000.0;
 /// How many sine waves a filter is as much work as, rounded up from measurements on one Mac.
 const FILTER_SINES: usize = 3;
+/// How many more a filter is that wobbles, measured in the same way.
+const WOBBLE_SINES: usize = 2;
 /// How many sine waves movement is as much work as, whatever moves, measured in the same way.
 const MOVEMENT_SINES: usize = 3;
 /// Fade at each end, so the tone doesn't start or stop with a click.
@@ -165,6 +167,11 @@ pub struct Options {
     #[arg(long)]
     pub cutoff: Option<f64>,
 
+    /// What the cutoff keeps: low = everything below it, band = only what is around it. Needs cutoff
+    /// [default: low]
+    #[arg(long)]
+    pub cutoff_type: Option<CutoffType>,
+
     /// How strongly the filter boosts frequencies near the cutoff: 0.7 = no boost, 5 = nasal,
     /// 20 = whistling. Needs cutoff [default: 0.7]
     #[arg(long)]
@@ -178,6 +185,15 @@ pub struct Options {
     /// Seconds the filter takes to glide to cutoff-end [default: the whole duration]
     #[arg(long)]
     pub cutoff_time: Option<f64>,
+
+    /// Sweep the cutoff up and down by this many octaves each way, 0 = keep it still. Needs cutoff
+    /// [default: 0]
+    #[arg(long)]
+    pub cutoff_wobble: Option<f64>,
+
+    /// Sweeps of the cutoff per second. Needs cutoff-wobble [default: 1]
+    #[arg(long)]
+    pub wobble_rate: Option<f64>,
 
     /// Play the same sound left and right, without any stereo spread. --mono=false overrides the
     /// config file [default: false]
@@ -269,9 +285,12 @@ impl Options {
             noise: self.noise.or(file.noise),
             low_cut: self.low_cut.or(file.low_cut),
             cutoff: self.cutoff.or(file.cutoff),
+            cutoff_type: self.cutoff_type.or(file.cutoff_type),
             resonance: self.resonance.or(file.resonance),
             cutoff_end: self.cutoff_end.or(file.cutoff_end),
             cutoff_time: self.cutoff_time.or(file.cutoff_time),
+            cutoff_wobble: self.cutoff_wobble.or(file.cutoff_wobble),
+            wobble_rate: self.wobble_rate.or(file.wobble_rate),
             mono: self.mono.or(file.mono),
             pitch_spread: self.pitch_spread.or(file.pitch_spread),
             overtone_spread: self.overtone_spread.or(file.overtone_spread),
@@ -437,13 +456,15 @@ impl Tone {
     }
 
     /// Returns how many sine waves have to be computed for each sample, which is most of the work.
-    /// Noise is about as much as one, each filter as [`FILTER_SINES`], and movement as
-    /// [`MOVEMENT_SINES`].
+    /// Noise is about as much as one, each filter as [`FILTER_SINES`], a wobble as
+    /// [`WOBBLE_SINES`] more, and movement as [`MOVEMENT_SINES`].
     pub fn sines(&self) -> usize {
         let modulated = self.modulators.iter().filter(|m| m.is_active()).count();
         let noise = usize::from(self.noise.is_some());
         let movement = MOVEMENT_SINES * usize::from(self.movement.is_active());
-        self.partials.len() + modulated + noise + movement + FILTER_SINES * self.filters.len()
+        let wobbling = self.filters.iter().filter(|f| f.wobbles()).count();
+        let filters = FILTER_SINES * self.filters.len() + WOBBLE_SINES * wobbling;
+        self.partials.len() + modulated + noise + movement + filters
     }
 
     /// Returns the volume at the current position, from 0 to 1, as set by attack, sustain and
@@ -652,9 +673,12 @@ mod tests {
             noise: Some(0.5),
             low_cut: Some(100.0),
             cutoff: Some(500.0),
+            cutoff_type: Some(CutoffType::Band),
             resonance: Some(1.0),
             cutoff_end: Some(300.0),
             cutoff_time: Some(1.0),
+            cutoff_wobble: Some(1.0),
+            wobble_rate: Some(2.0),
             mono: Some(true),
             pitch_spread: Some(1.0),
             overtone_spread: Some(1.0),
@@ -1103,6 +1127,46 @@ mod tests {
         }
     }
 
+    /// A band keeps all of a partial at the cutoff. With a resonance of 2, half of the cutoff and twice
+    /// the cutoff are left at about 1 / sqrt(1 + 3^2). These are the exact values at 48000 Hz, where
+    /// the filter squeezes high frequencies together a little.
+    #[test]
+    fn cutoff_type_band_keeps_the_middle() {
+        let samples = settled("-p 1000 -v 1 -l 1,1,0,1 --cutoff-type band --resonance 2");
+        for (hz, gain) in [(1000.0, 0.314), (2000.0, 1.0), (4000.0, 0.308)] {
+            assert!((level(&samples, hz) - gain / 3.0).abs() < 0.002, "{hz}");
+        }
+    }
+
+    /// With a resonance of 0.5, a sine at x times the cutoff has the level 1 / (1 + x^2). The cutoff
+    /// starts at the sine, is two octaves above it after a quarter of a sweep and two below after
+    /// three quarters. It counts as more work. A wobble without a cutoff does nothing.
+    #[test]
+    fn cutoff_wobbles_around_its_place() {
+        let cli = "-p 1000 -o 0 -v 1 -d 2.1 --cutoff-wobble 2 --wobble-rate 0.5";
+        let samples = left(tone(cli, "cutoff = 1000\nresonance = 0.5").unwrap());
+        for (secs, expected) in [(0.49, 0.94), (0.99, 0.5), (1.49, 0.06), (1.99, 0.5)] {
+            let peak = peak(&samples, secs);
+            assert!((peak - expected).abs() < 0.03, "{secs}: {peak}");
+        }
+        assert_eq!(tone(cli, "cutoff = 1000").unwrap().sines(), 6);
+        assert!(tone(cli, "").unwrap().filters.is_empty());
+    }
+
+    /// The glide has the cutoff at the sine after 1 second, where the wobble adds an octave. After 3,
+    /// it holds two octaves below, where the wobble takes one more away. All of it can be in a file.
+    #[test]
+    fn cutoff_wobbles_around_its_glide() {
+        let file = "cutoff = 4000\ncutoff-end = 250\ncutoff-time = 2\ncutoff-type = \"low\"\n\
+                    cutoff-wobble = 1\nwobble-rate = 0.25\nresonance = 0.5";
+        let samples = left(tone("-p 1000 -o 0 -v 1 -d 4", file).unwrap());
+        for (secs, expected) in [(0.99, 0.8), (2.99, 0.015)] {
+            let peak = peak(&samples, secs);
+            assert!((peak - expected).abs() < 0.01, "{secs}: {peak}");
+        }
+        assert!(tone("", "cutoff-type = \"band\"").is_ok());
+    }
+
     /// Without the limit, a sine at the cutoff would be 20 times too loud.
     #[test]
     fn resonance_stays_within_the_volume() {
@@ -1311,6 +1375,14 @@ mod tests {
             "--cutoff 500 --cutoff-end 0",
             "--cutoff-time 0",
             "--cutoff-time inf",
+            "--cutoff-wobble=-1",
+            "--cutoff-wobble inf",
+            "--cutoff 1000 --cutoff-wobble 4.6",
+            "--cutoff 40 --cutoff-wobble 1.1",
+            "--cutoff 1000 --cutoff-end 8000 --cutoff-wobble 2",
+            "--cutoff 1000 --cutoff-end 30 --cutoff-wobble 1",
+            "--wobble-rate 0",
+            "--wobble-rate 21",
             "--pitch-spread 1.1",
             "--pitch-spread NaN",
             "--overtone-spread=-0.1",

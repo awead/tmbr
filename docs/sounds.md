@@ -9,7 +9,7 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 3. **How bright?** Raise `overtones` or lower `rolloff` for brighter, the reverse for softer.
 4. **Fine tune** with `levels` when the formula is not close enough.
 5. **Or let FM make the overtones.** Use `-o 0` with `fm-ratio` and `fm-depth` for electric and metallic sounds, and `fm-decay` to mellow them as they ring.
-6. **Too bright or too plain?** Add `cutoff` to take the top off any sound, `low-cut` to take the bottom off, `resonance` to make it nasal, and `cutoff-end` to make it move.
+6. **Too bright or too plain?** Add `cutoff` to take the top off any sound, `low-cut` to take the bottom off, `resonance` to make it nasal, and `cutoff-end` or `cutoff-wobble` to make it move. With `cutoff-type band`, the filter keeps only what is around the cutoff, for small and distant sounds.
 7. **Too stiff?** Add `vibrato` or `tremolo` to a steady sound, and `pitch-start` to let a note slide or a drum punch.
 8. **Wide or narrow?** Sounds are stereo. Raise `overtone-spread` for a wider note and `pitch-spread` for a wider chord, or use `mono` for none of it.
 
@@ -88,6 +88,19 @@ Move the filter with `cutoff-end` and the sound changes as it plays:
     tmbr -p 220,261.63,329.63 -o 40 --cutoff 3000 --cutoff-end 300 -a 0.5 --release 2 -d 6                # pad that darkens
     tmbr -p 110 -o 0 --fm-depth 5 --cutoff 200 --cutoff-end 3000 --cutoff-time 0.3 --resonance 2 -d 2     # FM "wah"
 
+Or let it sweep up and down for as long as the sound lasts, with `cutoff-wobble`:
+
+    tmbr -p 55 -o 100 --cutoff 500 --cutoff-wobble 2 --wobble-rate 3 --resonance 4 --release 0.1 -d 3                     # wobbling bass
+    tmbr -p 110 -o 40 --cutoff 800 --cutoff-wobble 1.5 --wobble-rate 2 --resonance 4 --decay 6 -d 4                       # plucked string with auto-wah
+    tmbr -p 220,261.63,329.63 -o 40 --cutoff 900 --cutoff-wobble 1 --wobble-rate 0.15 -a 1 --release 2 -d 10              # slowly shifting pad
+
+Keep only a band with `cutoff-type band`. That removes most of the sound, so these have a higher `volume`:
+
+    tmbr -p 220,277.18,329.63 -o 40 --cutoff 1500 --cutoff-type band --resonance 1.5 -v 0.8 -d 3                          # chord from a small radio
+    tmbr -p 130.81 -o 40 --cutoff 700 --cutoff-type band --resonance 4 --vibrato 20 -a 0.1 --release 0.2 -v 0.9 -d 3      # vowel-like tone
+
+The last is only vowel-like: a real vowel has several resonances at once, and this filter has one. Try a `cutoff` from 300 to 1000 for other colors.
+
 Filtering makes these quieter than unfiltered sounds, so raise `volume` if needed.
 
 ## Sounds that settle
@@ -125,6 +138,7 @@ Filtering makes these quieter than unfiltered sounds, so raise `volume` if neede
     tmbr --noise 1 --low-cut 6000 --decay 0.8 -d 0.8                                                # open hi-hat
     tmbr --noise 1 --low-cut 4000 --cutoff 9000 -a 0.05 --release 0.08 -d 0.13                      # shaker
     tmbr --noise 1 --cutoff 300 --cutoff-end 1200 --resonance 4 -a 2 --release 2 -d 5               # gust of wind
+    tmbr --noise 1 --cutoff 600 --cutoff-type band --resonance 5 --cutoff-wobble 0.7 --wobble-rate 0.2 -a 1.5 --release 2 -v 1 -d 10    # wind that rises and falls
     tmbr -p 523.25 -l 1,0.3,0.1,0.03 --noise 0.08 -a 0.1 --release 0.15 -d 3                        # breathy flute
 
 The first three are the built-in sounds `kick`, `snare` and `hi-hat` of [grooves](grooves.md#percussion). Drums use `mono` to stay in the middle.

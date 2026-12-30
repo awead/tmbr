@@ -24,7 +24,7 @@ Tests make no sound and need no audio device. Running the binary plays through t
   - `src/sound/fm.rs`: `Fm` gives each partial a modulator, which shifts its phase.
   - `src/sound/movement.rs`: `Movement` moves the pitch of all partials and modulators together, for vibrato and glides, and the loudness, for tremolo.
   - `src/sound/noise.rs`: `Noise` is added to the sum of all partials.
-  - `src/sound/subtractive.rs`: `Filter` is a low-pass or high-pass filter on that sum, so it works on any input wave. The low-pass cutoff can glide.
+  - `src/sound/subtractive.rs`: `Filter` is a low-pass, band-pass or high-pass filter on that sum, so it works on any input wave. The cutoff of the first two can glide and wobble.
   - `src/sound/stereo.rs`: `Stereo` places each partial between left and right.
 - `Tone` then generates samples lazily as a `rodio::Source`, so long durations use no extra memory.
 - `tmbr groove` and `tmbr session` go through these, where only the last knows about samples:
@@ -56,7 +56,7 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 ## Rules
 
 - Document every function, type, constant and field with `///`, including private ones, test helpers and the tests themselves, however clear their names are. `cargo test` fails if a function has none; check the rest yourself. Don't use inline `//` comments: put the explanation in the documentation, or move the step into a small documented function.
-- The doc comments on `Args`, and on the fields of `Args` and `Options`, are the `--help` text, so write them for users. Leave the `Harmonics` variants undocumented, as clap would print that too.
+- The doc comments on `Args`, and on the fields of `Args` and `Options`, are the `--help` text, so write them for users. Leave the `Harmonics` and `CutoffType` variants undocumented, as clap would print that too.
 
 - Never change the files in `sounds/`, or how they sound: people go back to them. A new option is off by default, and is shown in a recipe or a new sound. `built_in_sounds_never_change` checks both.
 - The pitch only moves through `Tone::ahead`, which shifts the time of every partial and modulator. Divide the frequency limit by `Movement::highest`, or partials alias at the top of the movement.
