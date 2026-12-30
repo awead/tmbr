@@ -233,10 +233,17 @@ impl Controls {
 
     /// Changes the volume, kept between 0 and 1, and returns the new one.
     pub fn change_volume(&self, change: impl Fn(f64) -> f64) -> f64 {
-        let new = |old| change(f64::from_bits(old)).clamp(0.0, 1.0);
-        let update = |old| Some(new(old).to_bits());
-        let old = self.volume.fetch_update(Relaxed, Relaxed, update);
-        new(old.expect("the update never fails"))
+        let mut old = self.volume.load(Relaxed);
+        loop {
+            let new = change(f64::from_bits(old)).clamp(0.0, 1.0);
+            let swapped = self
+                .volume
+                .compare_exchange(old, new.to_bits(), Relaxed, Relaxed);
+            match swapped {
+                Ok(_) => return new,
+                Err(changed) => old = changed,
+            }
+        }
     }
 
     /// Fades out what is playing.
