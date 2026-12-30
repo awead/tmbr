@@ -3,7 +3,7 @@
 //! This adds new frequencies, called sidebands, at every multiple of the modulator's frequency
 //! above and below the partial.
 
-use crate::{Args, additive::decay_rate};
+use crate::{additive::decay_rate, sound::Options};
 use std::f64::consts::{E, TAU};
 
 /// Loudest a sideband above the frequency limit may be, relative to its partial: -60 dB.
@@ -33,10 +33,10 @@ impl Fm {
     /// # Errors
     ///
     /// Returns a message for the user if one of them is out of range.
-    pub fn new(args: &Args) -> Result<Self, String> {
-        let ratio = args.fm_ratio.unwrap_or(1.0);
-        let depth = args.fm_depth.unwrap_or(0.0);
-        let decay = args.fm_decay.unwrap_or(0.0);
+    pub fn new(options: &Options) -> Result<Self, String> {
+        let ratio = options.fm_ratio.unwrap_or(1.0);
+        let depth = options.fm_depth.unwrap_or(0.0);
+        let decay = options.fm_decay.unwrap_or(0.0);
         if !(ratio.is_finite() && ratio > 0.0) {
             return Err("fm-ratio must be greater than 0".into());
         }

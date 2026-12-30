@@ -1,6 +1,6 @@
 //! Additive synthesis: each pitch is a sum of sine waves, called partials.
 
-use crate::Args;
+use crate::sound::Options;
 use clap::ValueEnum;
 use serde::Deserialize;
 
@@ -77,13 +77,13 @@ impl Series {
     /// # Errors
     ///
     /// Returns a message for the user if one of the options it uses is out of range.
-    pub fn new(args: &Args) -> Result<Self, String> {
-        let (levels, ratios) = (args.levels.clone(), args.ratios.clone());
-        let overtones = args.overtones.unwrap_or(8);
-        let rolloff = args.rolloff.unwrap_or(1.0);
-        let decay = args.decay.unwrap_or(0.0);
-        let harmonics = args.harmonics.unwrap_or(Harmonics::All);
-        let inharmonicity = args.inharmonicity.unwrap_or(0.0);
+    pub fn new(options: &Options) -> Result<Self, String> {
+        let (levels, ratios) = (options.levels.clone(), options.ratios.clone());
+        let overtones = options.overtones.unwrap_or(8);
+        let rolloff = options.rolloff.unwrap_or(1.0);
+        let decay = options.decay.unwrap_or(0.0);
+        let harmonics = options.harmonics.unwrap_or(Harmonics::All);
+        let inharmonicity = options.inharmonicity.unwrap_or(0.0);
 
         if !(rolloff.is_finite() && rolloff >= 0.0) {
             return Err("rolloff must be 0 or greater".into());
