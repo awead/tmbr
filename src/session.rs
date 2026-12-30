@@ -7,9 +7,11 @@ use crate::{
     arrangement::{self, Arrangement},
     command::{Reply, Request, Status, Volume, in_one_line},
     engine::{Controls, Player},
+    library::Library,
     window,
 };
 use std::{
+    fmt,
     fs::{self, Permissions},
     io::{BufRead, BufReader, ErrorKind, Write},
     os::unix::{
@@ -30,6 +32,11 @@ const EMPTY: &str = "tempo = 100\nkey = \"C major\"\n";
 /// How much louder or quieter one step of the volume is.
 const VOLUME_STEP: f64 = 0.1;
 
+/// How many changes can be undone.
+const MAX_UNDO: usize = 100;
+/// How often to try an undo again if the next bar comes too soon.
+const UNDO_TRIES: usize = 10;
+
 /// The music at one moment.
 #[derive(Clone)]
 struct Music {
@@ -39,59 +46,96 @@ struct Music {
     arrangement: Arrangement,
 }
 
-/// Edits that land together.
+/// A change to the music.
+#[derive(Clone)]
+enum Change {
+    /// Edits that land together, as they were given.
+    Edit(Vec<String>),
+    /// A saved groove in place of everything.
+    Load {
+        /// Its name.
+        name: String,
+        /// The content of its file.
+        groove: Table,
+    },
+}
+
+/// A change that is still to come.
 #[derive(Clone)]
 struct Group {
-    /// The bar they land on, counted from 0.
+    /// The bar it lands on, counted from 0.
     bar: u64,
-    /// The edits as they were given.
-    edits: Vec<String>,
-    /// The music once they have landed.
+    /// The change, or `None` if this takes back changes that have landed. Such a group comes before
+    /// all others, because it lands on the first bar that is possible.
+    change: Option<Change>,
+    /// The music once it has landed.
     after: Music,
+    /// When it was planned, by [`Session::now`].
+    when: u64,
+}
+
+/// A change that has landed.
+struct Step {
+    /// The change.
+    change: Change,
+    /// The music before it.
+    before: Music,
+    /// When it landed, by [`Session::now`].
+    when: u64,
 }
 
 /// The music, what is planned, and the player that makes them heard.
 pub struct Session {
     /// Plays the music.
     player: Player,
+    /// The user's sounds and grooves.
+    library: Library,
     /// The music as of the last group that landed.
     music: Music,
     /// The groups still to come, in the order in which they land.
     pending: Vec<Group>,
-    /// The groups that the last edit made impossible, and why.
-    dropped: Vec<String>,
+    /// The changes that can be undone, the last one at the end.
+    past: Vec<Step>,
+    /// Counts what is planned and what lands, to tell which was last.
+    events: u64,
+    /// What else to know about the last change.
+    notices: Vec<String>,
 }
 
-impl Music {
-    /// Returns the music after some edits that land on a bar.
-    ///
-    /// # Errors
-    ///
-    /// Returns a message for the user if an edit is wrong or the result can't be played.
-    fn edited(&self, edits: &[String], bar: u64, player: &Player) -> Result<Self, String> {
-        let groove = arrangement::edited(&self.groove, edits)?;
-        let mut arrangement = player.check(Arrangement::from_table(&groove)?)?;
-        arrangement.follow_on(&self.arrangement, bar);
-        Ok(Self {
-            groove,
-            arrangement,
-        })
+impl Change {
+    /// Returns the change as lines of text.
+    fn lines(&self) -> Vec<String> {
+        match self {
+            Self::Edit(edits) => edits.clone(),
+            Self::Load { name, .. } => vec![format!("load {name}")],
+        }
+    }
+}
+
+impl fmt::Display for Change {
+    /// Writes the change in one line.
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", in_one_line(&self.lines()))
     }
 }
 
 impl Session {
     /// Starts a session that is stopped and has no layers.
-    pub fn new(player: Player) -> Self {
+    pub fn new(player: Player, library: Library) -> Self {
         let groove: Table = EMPTY.parse().expect("EMPTY is valid TOML");
-        let arrangement = Arrangement::from_table(&groove).expect("EMPTY is a valid groove");
+        let arrangement = Arrangement::from_table(&groove, &|_, name| library.sound(name))
+            .expect("EMPTY is a valid groove");
         Self {
             player,
+            library,
             music: Music {
                 groove,
                 arrangement,
             },
             pending: Vec::new(),
-            dropped: Vec::new(),
+            past: Vec::new(),
+            events: 0,
+            notices: Vec::new(),
         }
     }
 
@@ -101,7 +145,16 @@ impl Session {
     fn handle(&mut self, request: Request) -> Result<Reply, String> {
         self.settle();
         let done = match request {
-            Request::Edit { edits, bars } => self.edit(edits, bars)?,
+            Request::Edit { edits, .. } if edits.is_empty() => {
+                return Err("there is nothing to change".into());
+            }
+            Request::Edit { edits, bars } => self.change(&Change::Edit(edits), bars)?,
+            Request::Load { name, bars } => {
+                let groove = self.library.groove(&name)?;
+                self.change(&Change::Load { name, groove }, bars)?
+            }
+            Request::Undo => self.undo()?,
+            Request::Keep(name) => self.keep(&name)?,
             Request::Play => self.play(),
             Request::Stop => self.stop(),
             Request::Volume(_) | Request::Status => return Ok(Reply::Status(self.status())),
@@ -109,26 +162,96 @@ impl Session {
         Ok(Reply::Ok(done))
     }
 
+    /// Returns a number that is higher than all before.
+    fn now(&mut self) -> u64 {
+        self.events += 1;
+        self.events
+    }
+
+    /// Returns the music after a change that lands on a bar.
+    ///
+    /// A layer keeps its sound as it was, even if its file has changed, until an edit sets it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if the change is wrong or the result can't be played.
+    fn changed(&self, before: &Music, change: &Change, bar: u64) -> Result<Music, String> {
+        let old = &before.arrangement;
+        let (groove, arrangement) = match change {
+            Change::Edit(edits) => {
+                let groove = arrangement::edited(&before.groove, edits)?;
+                let sounds = |layer: &str, name: &str| match old.sound(layer, name) {
+                    Some(sound) if !arrangement::sets_sound(edits, layer) => Ok(sound),
+                    _ => self.library.sound(name),
+                };
+                let mut arrangement = Arrangement::from_table(&groove, &sounds)?;
+                arrangement.follow_on(old, bar);
+                (groove, arrangement)
+            }
+            Change::Load { name, groove } => {
+                let sounds = |_: &str, name: &str| self.library.sound(name);
+                let mut arrangement = Arrangement::from_table(groove, &sounds)
+                    .map_err(|e| format!("groove {name}: {e}"))?;
+                arrangement.begin(bar);
+                (groove.clone(), arrangement)
+            }
+        };
+        Ok(Music {
+            groove,
+            arrangement: self.player.check(arrangement)?,
+        })
+    }
+
     /// Takes over the groups that have landed. Returns the first bar that can still be changed, or
     /// `None` while stopped.
     fn settle(&mut self) -> Option<u64> {
         let next = self.player.next_bar()?;
-        let landed = self.pending.partition_point(|group| group.bar < next);
-        if let Some(group) = self.pending.drain(..landed).next_back() {
-            self.music = group.after;
-        }
+        self.land(self.pending.partition_point(|group| group.bar < next));
         Some(next)
     }
 
-    /// Plans a group of edits, or makes them at once while stopped.
-    ///
-    /// Groups that land later are worked out again on top of it, and dropped if they no longer fit.
-    /// If the bar is generated meanwhile, everything is tried again further ahead each time, so an
-    /// edit that takes longer than a bar to check still lands.
-    fn edit(&mut self, edits: Vec<String>, bars: Option<u32>) -> Result<String, String> {
-        if edits.is_empty() {
-            return Err("there is nothing to change".into());
+    /// Takes over the first groups, and saves the music if there are any.
+    fn land(&mut self, groups: usize) {
+        if groups == 0 {
+            return;
         }
+        for group in self.pending.drain(..groups).collect::<Vec<_>>() {
+            let before = std::mem::replace(&mut self.music, group.after);
+            if let Some(change) = group.change {
+                let when = self.now();
+                self.past.push(Step {
+                    change,
+                    before,
+                    when,
+                });
+            }
+        }
+        self.past.drain(..self.past.len().saturating_sub(MAX_UNDO));
+        self.save();
+    }
+
+    /// Saves the music as the last groove, unless it is empty.
+    ///
+    /// A failure is only noted, because the music must go on.
+    fn save(&mut self) {
+        let Music {
+            groove,
+            arrangement,
+        } = &self.music;
+        if arrangement.layers.is_empty() {
+            return;
+        }
+        if let Err(e) = self.library.save_last(&arrangement.complete(groove)) {
+            self.notices.retain(|notice| *notice != e);
+            self.notices.push(e);
+        }
+    }
+
+    /// Makes a change on a bar, or at once while stopped.
+    ///
+    /// If the bar is generated meanwhile, everything is tried again further ahead each time, so a
+    /// change that takes longer than a bar to check still lands.
+    fn change(&mut self, change: &Change, bars: Option<u32>) -> Result<String, String> {
         if bars == Some(0) {
             return Err("the earliest is in 1 bar".into());
         }
@@ -138,38 +261,17 @@ impl Session {
             let bar = target.max(next);
             let earlier = self.pending.partition_point(|group| group.bar <= bar);
             let mut groups = self.pending[..earlier].to_vec();
-            let mut dropped = Vec::new();
             let before = groups.last().map_or(&self.music, |group| &group.after);
-            let after = before.edited(&edits, bar, &self.player)?;
+            let after = self.changed(before, change, bar)?;
             groups.push(Group {
                 bar,
-                edits: edits.clone(),
+                change: Some(change.clone()),
                 after,
+                when: self.now(),
             });
-            for later in &self.pending[earlier..] {
-                let before = &groups[groups.len() - 1].after;
-                match before.edited(&later.edits, later.bar, &self.player) {
-                    Ok(after) => groups.push(Group {
-                        after,
-                        ..later.clone()
-                    }),
-                    Err(e) => {
-                        dropped.push(format!(
-                            "dropped what was planned for bar {} ({}), because it no longer \
-                             fits: {e}",
-                            later.bar + 1,
-                            in_one_line(&later.edits)
-                        ));
-                    }
-                }
-            }
-            let changes = groups.iter().map(|g| (g.bar, g.after.arrangement.clone()));
-            if self.player.change(bar, changes.collect()) {
-                let notice = dropped.iter().map(|text| format!("; {text}"));
+            if let Some(dropped) = self.plan(bar, groups, earlier) {
                 let done = format!("lands on bar {}", bar + 1);
-                let done = notice.fold(done, |done, text| done + &text);
-                (self.pending, self.dropped) = (groups, dropped);
-                return Ok(done);
+                return Ok(self.answer(done, dropped));
             }
             target = bar + further;
             further *= 2;
@@ -177,9 +279,135 @@ impl Session {
         if bars.is_some() {
             return Err("the music is stopped, so there are no bars to wait for".into());
         }
-        self.music = self.music.edited(&edits, 0, &self.player)?;
-        self.dropped.clear();
+        let after = self.changed(&self.music, change, 0)?;
+        self.pending.push(Group {
+            bar: 0,
+            change: Some(change.clone()),
+            after,
+            when: 0,
+        });
+        self.notices.clear();
+        self.land(1);
         Ok("changed; the music is stopped".into())
+    }
+
+    /// Replaces the first pending groups, as many as `replaced`, with others that change the music
+    /// from `bar` on.
+    ///
+    /// The later groups are worked out again on top of them, and dropped if they no longer fit.
+    /// Returns why for each that is, or `None` if the bar has been generated meanwhile and nothing
+    /// has changed.
+    fn plan(&mut self, bar: u64, mut groups: Vec<Group>, replaced: usize) -> Option<Vec<String>> {
+        let mut dropped = Vec::new();
+        for later in &self.pending[replaced..] {
+            let before = groups.last().map_or(&self.music, |group| &group.after);
+            let change = later.change.as_ref();
+            let change = change.expect("only the first group takes back changes");
+            match self.changed(before, change, later.bar) {
+                Ok(after) => groups.push(Group {
+                    after,
+                    ..later.clone()
+                }),
+                Err(e) => dropped.push(format!(
+                    "dropped what was planned for bar {} ({change}), because it no longer fits: {e}",
+                    later.bar + 1,
+                )),
+            }
+        }
+        let changes = groups.iter().map(|g| (g.bar, g.after.arrangement.clone()));
+        if !self.player.change(bar, changes.collect()) {
+            return None;
+        }
+        self.pending = groups;
+        Some(dropped)
+    }
+
+    /// Notes which groups were dropped, and returns the answer with them added.
+    fn answer(&mut self, done: String, dropped: Vec<String>) -> String {
+        let all = dropped.iter().fold(done, |all, text| all + "; " + text);
+        self.notices = dropped;
+        all
+    }
+
+    /// Takes back the change that landed or was planned last: a planned one is cancelled, and one
+    /// that has landed is reversed on the next bar, or at once while stopped.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if there is no such change, or if the later ones can't be
+    /// worked out again before the next bar.
+    fn undo(&mut self) -> Result<String, String> {
+        for _ in 0..UNDO_TRIES {
+            let next = self.settle();
+            let planned = self.pending.iter().enumerate();
+            let planned =
+                planned.filter_map(|(i, group)| Some((group.when, i, group.change.as_ref()?)));
+            let planned = planned.max_by_key(|&(when, ..)| when);
+            let landed = self.past.last();
+            if let Some((when, i, change)) = planned
+                && landed.is_none_or(|step| step.when < when)
+            {
+                let bar = self.pending[i].bar;
+                let done = format!("cancelled for bar {}: {change}", bar + 1);
+                let groups = self.pending[..i].to_vec();
+                if let Some(dropped) = self.plan(bar, groups, i + 1) {
+                    return Ok(self.undone(done, dropped));
+                }
+                continue;
+            }
+            let Some(step) = landed else {
+                return Err("there is nothing to undo".into());
+            };
+            let Some(bar) = next else {
+                let done = format!("undone: {}", step.change);
+                self.music = self.past.pop().expect("there is a last step").before;
+                self.save();
+                return Ok(self.undone(done, Vec::new()));
+            };
+            let done = format!("undone on bar {}: {}", bar + 1, step.change);
+            let reversal = Group {
+                bar,
+                change: None,
+                after: step.before.clone(),
+                when: 0,
+            };
+            let replaced = usize::from(self.pending.first().is_some_and(|g| g.change.is_none()));
+            if let Some(dropped) = self.plan(bar, vec![reversal], replaced) {
+                self.past.pop();
+                return Ok(self.undone(done, dropped));
+            }
+        }
+        Err("the next bar always came too soon to undo anything; stop the music first".into())
+    }
+
+    /// Notes what was undone and dropped, and returns the answer with both.
+    fn undone(&mut self, done: String, dropped: Vec<String>) -> String {
+        let all = self.answer(done.clone(), dropped);
+        self.notices.insert(0, done);
+        all
+    }
+
+    /// Saves the music under a new name. A change that is being undone is left out, although it may
+    /// still be heard until the next bar.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if there are no layers, or the library refuses.
+    fn keep(&self, name: &str) -> Result<String, String> {
+        let undone = self.pending.first().filter(|group| group.change.is_none());
+        let music = undone.map_or(&self.music, |group| &group.after);
+        if music.arrangement.layers.is_empty() {
+            return Err("there is nothing to keep, because no layer has landed yet".into());
+        }
+        let groove = music.arrangement.complete(&music.groove);
+        self.library.keep(name, &groove)?;
+        let planned = self.pending.iter().any(|group| group.change.is_some());
+        let without = if planned {
+            ", without what is still planned"
+        } else {
+            ""
+        };
+        Ok(format!("kept as {name}{without}"))
     }
 
     /// Starts the music, unless it is playing already.
@@ -187,7 +415,10 @@ impl Session {
         if self.player.next_bar().is_some() {
             return format!("already playing, bar {}", self.player.controls().bar() + 1);
         }
-        self.music.arrangement.rewind();
+        self.music.arrangement.begin(0);
+        for step in &mut self.past {
+            step.before.arrangement.begin(0);
+        }
         self.player.play(self.music.arrangement.clone());
         "playing from bar 1".into()
     }
@@ -195,9 +426,7 @@ impl Session {
     /// Stops the music, and makes the changes that were still to come.
     fn stop(&mut self) -> String {
         self.player.stop();
-        if let Some(group) = self.pending.drain(..).next_back() {
-            self.music = group.after;
-        }
+        self.land(self.pending.len());
         "stopped".into()
     }
 
@@ -206,11 +435,12 @@ impl Session {
         let controls = self.player.controls();
         let playing = self.player.next_bar().is_some();
         let pending = self.pending.iter();
+        let pending = pending.filter_map(|g| Some((g.bar + 1, g.change.as_ref()?.lines())));
         Status {
             bar: playing.then(|| controls.bar() + 1),
             volume: controls.volume(),
-            pending: pending.map(|g| (g.bar + 1, g.edits.clone())).collect(),
-            dropped: self.dropped.clone(),
+            pending: pending.collect(),
+            notices: self.notices.clone(),
             groove: self.music.groove.to_string(),
         }
     }
@@ -312,8 +542,8 @@ pub fn open_socket(path: &Path) -> Result<UnixListener, String> {
 }
 
 /// Runs a session until the user ends it in the window, then stops the music.
-pub fn run(player: Player, listener: UnixListener) {
-    let remote = Session::new(player).start();
+pub fn run(player: Player, library: Library, listener: UnixListener) {
+    let remote = Session::new(player, library).start();
     let clients = remote.clone();
     spawn(move || clients.listen(&listener));
     let keys = remote.clone();
@@ -324,7 +554,7 @@ pub fn run(player: Player, listener: UnixListener) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::send;
+    use crate::{arrangement::tests::built_in, command::send, library};
     use std::{num::NonZero, thread::sleep, time::Duration};
 
     /// Returns a session without a device, so the music never gets beyond what is generated ahead.
@@ -334,11 +564,17 @@ mod tests {
         session
     }
 
-    /// Returns a session and what a device would play.
+    /// Returns a session and what a device would play. It can't save anything, which it only notes.
     fn with_output() -> (Session, impl Iterator<Item = rodio::Sample> + Send) {
         let rate = NonZero::new(48_000).unwrap();
         let (mixer, output) = rodio::mixer::mixer(NonZero::new(2).unwrap(), rate);
-        (Session::new(Player::new(&mixer, rate, false)), output)
+        (
+            Session::new(
+                Player::new(&mixer, rate, false),
+                Library::new("/dev/null".into()),
+            ),
+            output,
+        )
     }
 
     /// Makes edits, and returns the answer or error.
@@ -354,11 +590,200 @@ mod tests {
     fn playing() -> Session {
         let mut session = session();
         edit(&mut session, None, &["layers.a.pattern = \"1\""]).unwrap();
+        start(&mut session);
+        session
+    }
+
+    /// Starts the music and waits until the first bar is generated.
+    fn start(session: &mut Session) {
         session.handle(Request::Play).unwrap();
         while session.player.next_bar() == Some(0) {
             sleep(Duration::from_millis(1));
         }
-        session
+    }
+
+    /// Takes back a change, and returns the answer or error.
+    fn undo(session: &mut Session) -> Result<String, String> {
+        match session.handle(Request::Undo)? {
+            Reply::Ok(done) => Ok(done),
+            reply => panic!("{reply:?}"),
+        }
+    }
+
+    /// Returns the tempo once everything planned has landed.
+    fn final_tempo(session: &Session) -> f64 {
+        let last = session.pending.last().map_or(&session.music, |g| &g.after);
+        last.groove["tempo"].as_float().unwrap_or_else(|| {
+            let tempo = last.groove["tempo"].as_integer();
+            tempo.unwrap() as f64
+        })
+    }
+
+    /// While stopped, each undo takes back one group as a whole, until nothing is left.
+    #[test]
+    fn undo_takes_back_groups_one_by_one() {
+        let mut session = session();
+        edit(&mut session, None, &["layers.a.pattern = \"1\""]).unwrap();
+        edit(&mut session, None, &["tempo = 90", "layers.a.level = 0.5"]).unwrap();
+        assert!(undo(&mut session).unwrap().contains("tempo = 90; layers.a"));
+        let groove = session.status().groove;
+        assert!(groove.contains("tempo = 100") && groove.contains("[layers.a]"));
+        assert!(!groove.contains("level"));
+        undo(&mut session).unwrap();
+        assert_eq!(session.music.groove, EMPTY.parse().unwrap());
+        assert!(undo(&mut session).is_err());
+    }
+
+    /// An undo takes what landed or was planned last. Here a change planned first lands last, so it
+    /// goes first once it has landed, but before that the other one does.
+    #[test]
+    fn undo_goes_by_what_happened_last() {
+        for landed in [false, true] {
+            let mut session = playing();
+            edit(&mut session, Some(2), &["tempo = 90"]).unwrap();
+            edit(&mut session, None, &["layers.a.level = 0.5"]).unwrap();
+            if landed {
+                session.land(2);
+            }
+            let first = undo(&mut session).unwrap();
+            assert_eq!(first.contains("tempo = 90"), landed, "{first}");
+            assert_eq!(session.status().notices[0], first);
+            let second = undo(&mut session).unwrap();
+            assert_eq!(second.contains("tempo = 90"), !landed, "{second}");
+            assert_eq!(final_tempo(&session), 100.0);
+        }
+    }
+
+    /// Two undos within one bar take back two changes that have landed, keep what is planned, and
+    /// are made at once by a stop.
+    #[test]
+    fn undos_add_up_within_a_bar() {
+        let mut session = session();
+        edit(&mut session, None, &["layers.a.pattern = \"1\""]).unwrap();
+        for tempo in ["tempo = 90", "tempo = 80"] {
+            edit(&mut session, None, &[tempo]).unwrap();
+        }
+        start(&mut session);
+        let done = undo(&mut session).unwrap();
+        assert_eq!(done, "undone on bar 2: tempo = 80");
+        assert_eq!(final_tempo(&session), 90.0);
+        edit(&mut session, Some(4), &["beats = 3"]).unwrap();
+        session.pending[1].when = 0;
+        assert_eq!(undo(&mut session).unwrap(), "undone on bar 2: tempo = 90");
+        assert_eq!(session.pending.len(), 2);
+        assert_eq!(session.status().pending.len(), 1);
+        session.handle(Request::Stop).unwrap();
+        let groove = session.status().groove;
+        assert!(groove.contains("tempo = 100") && groove.contains("beats = 3"));
+        assert!(undo(&mut session).unwrap().contains("beats = 3"));
+    }
+
+    /// A plan that needs an undone change is dropped with it.
+    #[test]
+    fn undo_drops_what_no_longer_fits() {
+        let mut session = playing();
+        edit(&mut session, None, &["layers.b.pattern = \"5\""]).unwrap();
+        edit(&mut session, Some(4), &["layers.b.level = 0.5"]).unwrap();
+        session.pending[1].when = 0;
+        let done = undo(&mut session).unwrap();
+        assert!(done.starts_with("cancelled for bar 2: layers.b.pattern"));
+        assert!(done.contains("dropped what was planned for bar 5"));
+        assert!(session.pending.is_empty());
+    }
+
+    /// An undone loop goes on as if it had never left, and `play` starts all of them anew.
+    #[test]
+    fn undo_restores_the_place_of_loops() {
+        let mut session = playing();
+        let old = session.music.arrangement.clone();
+        edit(&mut session, None, &["layers.a.pattern = \"5\""]).unwrap();
+        session.land(1);
+        undo(&mut session).unwrap();
+        session.land(1);
+        assert!(session.music.arrangement.plays_the_same(&old, "a"));
+
+        edit(&mut session, Some(3), &["layers.a.pattern = \"5\""]).unwrap();
+        session.land(1);
+        edit(&mut session, None, &["tempo = 90"]).unwrap();
+        session.handle(Request::Stop).unwrap();
+        session.handle(Request::Play).unwrap();
+        session.handle(Request::Stop).unwrap();
+        undo(&mut session).unwrap();
+        let mut rewound = session.music.arrangement.clone();
+        rewound.begin(0);
+        assert!(rewound.plays_the_same(&session.music.arrangement, "a"));
+    }
+
+    /// A kept groove has the full settings of the user's sounds, without what is planned or being
+    /// undone. Loading it replaces everything, and can be undone. The music is always saved as the
+    /// last groove.
+    #[test]
+    fn keeps_and_loads_grooves() {
+        let directory = library::tests::directory();
+        let mut session = session();
+        session.library = Library::new(directory.clone());
+        assert!(session.keep("night").is_err());
+        let sound = directory.join("sounds/mine.toml");
+        fs::create_dir(directory.join("sounds")).unwrap();
+        fs::write(&sound, "cutoff = 123").unwrap();
+        let mine = "layers.a = { pattern = \"1\", sound = \"mine\" }";
+        edit(&mut session, None, &[mine]).unwrap();
+        edit(&mut session, None, &["tempo = 90"]).unwrap();
+        start(&mut session);
+        undo(&mut session).unwrap();
+        edit(&mut session, Some(4), &["beats = 3"]).unwrap();
+        assert!(session.keep("night").unwrap().contains("without"));
+        assert!(session.keep("night").is_err());
+        let kept = session.library.groove("night").unwrap().to_string();
+        assert!(kept.contains("cutoff = 123") && kept.contains("tempo = 100"));
+        assert!(!kept.contains("beats") && !kept.contains("mine"));
+
+        session.handle(Request::Stop).unwrap();
+        fs::remove_file(sound).unwrap();
+        edit(&mut session, None, &["layers.b.pattern = \"5\""]).unwrap();
+        let last = session.library.groove("last").unwrap().to_string();
+        assert!(last.contains("[layers.b]") && last.contains("cutoff = 123"));
+        let load = |name: &str| Request::Load {
+            name: name.into(),
+            bars: None,
+        };
+        assert!(session.handle(load("other")).is_err());
+        session.handle(load("night")).unwrap();
+        assert_eq!(session.status().groove, kept);
+        assert_eq!(undo(&mut session).unwrap(), "undone: load night");
+        assert!(session.status().groove.contains("[layers.b]"));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// A layer keeps its sound when the file changes, until an edit sets the sound again.
+    #[test]
+    fn sounds_change_only_when_asked() {
+        let directory = library::tests::directory();
+        let mut session = session();
+        session.library = Library::new(directory.clone());
+        fs::create_dir(directory.join("sounds")).unwrap();
+        let write = |cutoff: u32| {
+            let text = format!("cutoff = {cutoff}");
+            fs::write(directory.join("sounds/mine.toml"), text).unwrap();
+        };
+        let cutoff = |session: &Session| session.music.arrangement.layers["a"].settings.cutoff;
+        write(100);
+        let mine = "layers.a = { pattern = \"1\", sound = \"mine\" }";
+        edit(&mut session, None, &[mine]).unwrap();
+        write(200);
+        edit(&mut session, None, &["layers.a.level = 0.5"]).unwrap();
+        assert_eq!(cutoff(&session), Some(100.0));
+        edit(&mut session, None, &["layers.a.sound = \"mine\""]).unwrap();
+        assert_eq!(cutoff(&session), Some(200.0));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Music that can't be saved goes on, and the status says so.
+    #[test]
+    fn a_failed_save_is_noted() {
+        let mut session = session();
+        edit(&mut session, None, &["layers.a.pattern = \"1\""]).unwrap();
+        assert!(session.status().to_string().contains("# cannot write"));
     }
 
     /// Edits before `play` make no sound and need no bar, and only `play` starts the music.
@@ -465,7 +890,7 @@ mod tests {
     fn status_is_a_groove() {
         let mut session = playing();
         edit(&mut session, Some(4), &["tempo = 90\nlayers.a.level = 0.5"]).unwrap();
-        assert!(Arrangement::parse(&session.status().to_string()).is_ok());
+        assert!(Arrangement::parse(&session.status().to_string(), &built_in).is_ok());
     }
 
     /// Clients reach the session through its socket, which refuses a second session, replaces a

@@ -70,7 +70,7 @@ Each layer is a table named `[layers.name]`. Names use lowercase letters, digits
 | Key | Default | Meaning |
 |---|---|---|
 | `pattern` | | What it plays. See [Patterns](#patterns) |
-| `sound` | | A [built-in sound](#sounds) to start from. Without one, it is the plain sound of `tmbr` |
+| `sound` | | A [sound](#sounds) to start from, built-in or your own. Without one, it is the plain sound of `tmbr` |
 | `settings` | | Changes to the sound, with the names from [Settings](settings.md). `pitches`, `duration` and `volume` aren't allowed, because the pattern and `level` set them |
 | `octave` | 3 | Octave of step 1, 0 to 9, as on a piano: middle C starts octave 4, and a guitar's lowest string is E in octave 2 |
 | `level` | 0.3 | Loudness, 0 to 1. A chord is as loud as a single note |
@@ -112,6 +112,19 @@ Patterns of different lengths drift against each other, which suits ambient musi
 A note's `release` comes after its length in the pattern, so chords can overlap. That is why the pad flows from one chord into the next. In a single sound, `release` is part of the duration instead.
 
 `attack` is part of the note's length. `warm-pad` takes 2 seconds to swell, so give it notes of at least that long. A sound with `decay` still stops at the end of its note, so add `release` to let short notes ring. Without `cutoff-time`, a filter glide to `cutoff-end` lasts through the release too, so set it if the filter moves too slowly.
+
+### Your own sounds
+
+A TOML file in `~/.config/tmbr/sounds/` is a sound too. The file `soft-organ.toml` there makes the sound `soft-organ`:
+
+    levels = [1, 0.5, 0.2, 0.3]
+    attack = 0.05
+    release = 0.2
+    cutoff = 1500
+
+It can have every option in [Settings](settings.md) except `pitches`, `duration` and `volume`. Its name uses lowercase letters, digits and hyphens. If it has the name of a built-in sound, yours is used.
+
+In a session, a layer keeps its sound as it was when you set it. After changing the file, set the layer's `sound` again to hear the difference.
 
 ## Limits
 

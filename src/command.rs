@@ -2,6 +2,7 @@
 //!
 //! Each is one line of JSON over a Unix socket that only the user can open, and gets one line back.
 
+use crate::library;
 use serde::{Deserialize, Serialize};
 use std::{
     fmt,
@@ -24,6 +25,18 @@ pub enum Request {
         /// The changes, which land together or not at all.
         edits: Vec<String>,
         /// In how many bars they land; the default is the next bar.
+        #[serde(default, rename = "in", skip_serializing_if = "Option::is_none")]
+        bars: Option<u32>,
+    },
+    /// Takes back the change that landed or was planned last.
+    Undo,
+    /// Saves the music as a groove of this name.
+    Keep(String),
+    /// Changes the music to a saved groove.
+    Load {
+        /// The groove's name.
+        name: String,
+        /// In how many bars it starts; the default is the next bar.
         #[serde(default, rename = "in", skip_serializing_if = "Option::is_none")]
         bars: Option<u32>,
     },
@@ -88,8 +101,9 @@ pub struct Status {
     pub volume: f64,
     /// The groups of edits that are still to come, each with its bar.
     pub pending: Vec<(u64, Vec<String>)>,
-    /// The groups that the last edit made impossible, and why.
-    pub dropped: Vec<String>,
+    /// What else to know about the last change: what was undone, which plans it made impossible, or
+    /// that the music couldn't be saved.
+    pub notices: Vec<String>,
     /// The content of a groove file.
     pub groove: String,
 }
@@ -111,8 +125,8 @@ impl fmt::Display for Status {
         for (bar, edits) in &self.pending {
             writeln!(f, "# on bar {bar}: {}", in_one_line(edits))?;
         }
-        for dropped in &self.dropped {
-            writeln!(f, "# {}", dropped.replace('\n', " "))?;
+        for notice in &self.notices {
+            writeln!(f, "# {}", notice.replace('\n', " "))?;
         }
         Ok(())
     }
@@ -124,8 +138,7 @@ impl fmt::Display for Status {
 ///
 /// Returns a message for the user if there is no home directory.
 pub fn socket() -> Result<PathBuf, String> {
-    let home = std::env::home_dir().ok_or("there is no home directory")?;
-    Ok(home.join(".config/tmbr/run/session.sock"))
+    Ok(library::directory()?.join("run/session.sock"))
 }
 
 /// Sends a request to the session that listens at `socket`, and returns its answer.
@@ -159,7 +172,15 @@ mod tests {
             edits: edits.clone(),
             bars,
         };
+        let load = |bars| Request::Load {
+            name: "night".into(),
+            bars,
+        };
         for (json, request) in [
+            (r#""undo""#, Request::Undo),
+            (r#"{"keep":"night"}"#, Request::Keep("night".into())),
+            (r#"{"load":{"name":"night"}}"#, load(None)),
+            (r#"{"load":{"name":"night","in":4}}"#, load(Some(4))),
             (r#"{"edit":{"edits":["tempo = 90"]}}"#, edit(None)),
             (r#"{"edit":{"edits":["tempo = 90"],"in":4}}"#, edit(Some(4))),
             (r#""play""#, Request::Play),

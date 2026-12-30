@@ -9,10 +9,13 @@ The window shows the bar, the music and what is planned. While it has the focus,
 | Key | What it does |
 |---|---|
 | space | Stop |
+| `u` | Undo the last change; again undoes the one before |
 | `+` and `-` | Volume up and down |
 | Ctrl-C | End the session |
 
-Ending the session forgets the music. To keep it, save the status first: `tmbr status > my-groove.toml` writes a [groove file](grooves.md) that `tmbr groove` can play.
+The music is saved by itself after every change, as the groove `last`. After ending the session, or a crash, start a new one and run `tmbr load last` before anything else, because the first layer in the new session replaces it. To keep a groove for good, give it a name with `tmbr keep`.
+
+Kept grooves are [groove files](grooves.md) in `~/.config/tmbr/grooves/`. You can edit, rename or delete them, play them with `tmbr groove`, and add others, such as those in the `grooves` directory of `tmbr`.
 
 To let an LLM play, tell it to run `tmbr guide`, which prints this page and [Grooves](grooves.md).
 
@@ -54,6 +57,24 @@ Changes land on the next bar, or with `--in 4` four bars after the current one. 
 - Setting `sound` drops the layer's old `settings`. To keep some, give them again in the same command.
 - When a change alters the notes or sound of a layer, its ringing notes fade at the bar line. Other layers ring on. A new `tempo` or `beats` does this to every layer, and notes that are still held start again.
 - A planned change that no longer fits because of a later one is dropped as a whole. The answer and `tmbr status` say so.
+- A `sound` can also be the person's own, from `~/.config/tmbr/sounds/`. You can [make one](grooves.md#your-own-sounds) if they ask to keep a sound.
+
+### Undo
+
+    tmbr undo           # takes back the last change
+
+It takes back everything that one command changed: whatever landed or was planned last. A change that is still planned is cancelled. One that has landed is reversed on the next bar, and an undone loop goes on as if it had never left. Run it again to take back the change before, up to 100. There is no redo. The volume, `play` and `stop` can't be undone.
+
+The person can undo with a key without telling you, so look at `tmbr status` if the music isn't what you expect.
+
+### Keep and load
+
+    tmbr keep night         # save the music under a new name
+    tmbr load night --in 4  # play it again, from its beginning, in 4 bars
+
+Offer to keep a groove that the person likes before you change much. `keep` saves what has landed, without what is still planned, and never replaces a groove. Names use lowercase letters, digits and hyphens.
+
+`load` replaces all the music at once, but not the volume, and can be undone. If there is no groove of that name, the error lists all of them. A kept groove has the full `settings` of each layer instead of the name of its `sound`, so it stays the same even if the sound changes.
 
 ### At once
 
@@ -77,7 +98,10 @@ The commands reach the session through a Unix socket, `~/.config/tmbr/run/sessio
 |---|---|
 | `{"edit":{"edits":["tempo = 90"],"in":4}}`, where `in` can be left out | `{"ok":"lands on bar 9"}` |
 | `"play"`, `"stop"` | `{"ok":"stopped"}` |
+| `"undo"` | `{"ok":"undone on bar 9: tempo = 90"}` |
+| `{"keep":"night"}` | `{"ok":"kept as night"}` |
+| `{"load":{"name":"night","in":4}}`, where `in` can be left out | `{"ok":"lands on bar 9"}` |
 | `{"volume":"up"}`, `{"volume":"down"}`, `{"volume":0.5}` | `{"ok":"volume 0.5"}` |
-| `"status"` | `{"status":{…}}` with `bar` (null while stopped), `volume`, `pending`, `dropped` and `groove` |
+| `"status"` | `{"status":{…}}` with `bar` (null while stopped), `volume`, `pending`, `notices` and `groove` |
 
 If something is wrong, the answer is `{"error":"…"}` and nothing has changed.

@@ -17,6 +17,9 @@ const REPLACES: [(&str, &[&str]); 2] = [
     ("ratios", &["overtones", "harmonics", "inharmonicity"]),
 ];
 
+/// Finds the sound that a layer starts from, given the names of both.
+pub type FindSound<'a> = &'a dyn Fn(&str, &str) -> Result<Options, String>;
+
 /// What a layer's steps count from.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -34,8 +37,11 @@ enum Follow {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Layer {
-    /// Name of the built-in sound to start from; none is the default sound.
+    /// Name of the sound to start from; none is the default sound.
     sound: Option<String>,
+    /// The options of that sound, as they were when the layer got it.
+    #[serde(skip)]
+    base: Options,
     /// The sound's options. Once loaded, this is the whole sound, not only what the file changes.
     #[serde(default)]
     pub settings: Options,
@@ -137,12 +143,12 @@ impl Arrangement {
     ///
     /// Returns a message for the user if anything in the file is wrong, except for what depends on
     /// the audio device.
-    pub fn parse(text: &str) -> Result<Self, String> {
+    pub fn parse(text: &str, sounds: FindSound) -> Result<Self, String> {
         let arrangement: Self = toml::from_str(text).map_err(|e| e.to_string())?;
         if arrangement.layers.is_empty() {
             return Err("there must be at least one layer".into());
         }
-        arrangement.load()
+        arrangement.load(sounds)
     }
 
     /// Reads an arrangement from the content of a groove file, which may have no layers yet.
@@ -150,17 +156,17 @@ impl Arrangement {
     /// # Errors
     ///
     /// As for [`Arrangement::parse`].
-    pub fn from_table(table: &Table) -> Result<Self, String> {
+    pub fn from_table(table: &Table, sounds: FindSound) -> Result<Self, String> {
         let arrangement: Self = table.clone().try_into().map_err(one_line)?;
-        arrangement.load()
+        arrangement.load(sounds)
     }
 
     /// Checks everything, and completes the layers with the sounds they start from.
-    fn load(mut self) -> Result<Self, String> {
+    fn load(mut self, sounds: FindSound) -> Result<Self, String> {
         self.check()?;
         for (name, layer) in &mut self.layers {
             layer
-                .load(name, self.strict)
+                .load(name, self.strict, sounds)
                 .map_err(|e| format!("layer {name}: {e}"))?;
         }
         Ok(self)
@@ -183,10 +189,36 @@ impl Arrangement {
         Ok(())
     }
 
-    /// Lets every pattern and the chord sequence begin in the first bar.
-    pub fn rewind(&mut self) {
-        self.chords_since = 0;
-        self.layers.values_mut().for_each(|layer| layer.since = 0);
+    /// Lets every pattern and the chord sequence begin in a bar.
+    pub fn begin(&mut self, bar: u64) {
+        self.chords_since = bar;
+        self.layers.values_mut().for_each(|layer| layer.since = bar);
+    }
+
+    /// Returns the options of the sound that a layer started from, if it has this name.
+    pub fn sound(&self, layer: &str, name: &str) -> Option<Options> {
+        let layer = self.layers.get(layer)?;
+        (layer.sound.as_deref() == Some(name)).then(|| layer.base.clone())
+    }
+
+    /// Returns the content of the groove file that this was read from, with the full settings of
+    /// each sound instead of its name. It then plays the same whatever happens to the sounds.
+    pub fn complete(&self, groove: &Table) -> Table {
+        let mut groove = groove.clone();
+        let layers = groove.get_mut("layers").and_then(Value::as_table_mut);
+        for (name, layer) in layers.into_iter().flatten() {
+            let layer = layer.as_table_mut().expect("the groove has been read");
+            if layer.remove("sound").is_none() {
+                continue;
+            }
+            let own = layer.remove("settings").map(Value::try_into::<Options>);
+            let own = own.unwrap_or(Ok(Options::default()));
+            let base = self.layers[name].base.clone();
+            let full = own.expect("the groove has been read").merge(base);
+            let full = Value::try_from(full.expect("the sound has been merged before"));
+            layer.insert("settings".into(), full.expect("options are valid TOML"));
+        }
+        groove
     }
 
     /// Keeps the place of every loop that is the same as before, and begins the others in `bar`.
@@ -310,6 +342,30 @@ pub fn edited(table: &Table, edits: &[String]) -> Result<Table, String> {
     Ok(table)
 }
 
+/// Returns whether any of some edits sets the sound of a layer, be it to the same one.
+pub fn sets_sound(edits: &[String], layer: &str) -> bool {
+    let tables = edits.iter().filter_map(|edit| edit.parse::<Table>().ok());
+    tables.into_iter().any(|table| {
+        let layer = table.get("layers").and_then(|layers| layers.get(layer));
+        layer.is_some_and(|layer| layer.get("sound").is_some())
+    })
+}
+
+/// Checks the name of a layer, sound or groove.
+///
+/// # Errors
+///
+/// Returns a message for the user if it has other characters than those allowed, or none.
+pub fn check_name(name: &str) -> Result<(), String> {
+    let valid = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    if name.is_empty() || !name.chars().all(valid) {
+        return Err(format!(
+            "the name `{name}` can only have lowercase letters, digits and hyphens"
+        ));
+    }
+    Ok(())
+}
+
 /// Removes a key, whose path is separated by dots.
 fn remove(table: &mut Table, path: &str) -> Result<(), String> {
     let (parents, key) = path.rsplit_once('.').unwrap_or(("", path));
@@ -355,17 +411,8 @@ impl Layer {
     }
 
     /// Checks the layer, and completes its settings with those of the sound it starts from.
-    fn load(&mut self, name: &str, strict: bool) -> Result<(), String> {
-        let valid = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
-        if name.is_empty() || !name.chars().all(valid) {
-            return Err("its name can only have lowercase letters, digits and hyphens".into());
-        }
-        let own = &self.settings;
-        if own.pitches.is_some() || own.duration.is_some() || own.volume.is_some() {
-            return Err(
-                "settings can't have pitches, duration or volume; use pattern and level".into(),
-            );
-        }
+    fn load(&mut self, name: &str, strict: bool, sounds: FindSound) -> Result<(), String> {
+        check_name(name)?;
         if !(0..=9).contains(&self.octave) {
             return Err("octave must be between 0 and 9".into());
         }
@@ -378,25 +425,34 @@ impl Layer {
         if strict && self.pattern.steps().iter().any(|step| step.shift != 0) {
             return Err("strict doesn't allow b or # in a pattern".into());
         }
-        let base = match &self.sound {
-            Some(sound) => Options::built_in(sound)?,
-            None => Options::default(),
-        };
+        if let Some(sound) = &self.sound {
+            self.base = sounds(name, sound)?;
+        }
         let own = Options::default().merge(std::mem::take(&mut self.settings))?;
-        self.settings = own.merge(base)?;
+        self.settings = own.merge(self.base.clone())?;
+        let full = &self.settings;
+        if full.pitches.is_some() || full.duration.is_some() || full.volume.is_some() {
+            return Err(
+                "settings can't have pitches, duration or volume; use pattern and level".into(),
+            );
+        }
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+
+    /// Finds a built-in sound for any layer.
+    pub fn built_in(_: &str, name: &str) -> Result<Options, String> {
+        Options::built_in(name).ok_or("there is no such sound".into())
+    }
 
     /// Returns an arrangement in A minor with one layer, given more of the layer's lines.
     fn one_layer(top: &str, layer: &str) -> Result<Arrangement, String> {
-        Arrangement::parse(&format!(
-            "tempo = 120\nkey = \"A minor\"\n{top}\n[layers.a]\n{layer}"
-        ))
+        let text = format!("tempo = 120\nkey = \"A minor\"\n{top}\n[layers.a]\n{layer}");
+        Arrangement::parse(&text, &built_in)
     }
 
     /// Returns the rounded pitches of the notes in a bar.
@@ -442,13 +498,29 @@ mod tests {
         assert_eq!((settings.cutoff, settings.attack), (Some(300.0), Some(2.0)));
     }
 
+    /// A completed groove sounds the same without the sounds it was made from, also where the
+    /// layer's settings replace some of the sound's.
+    #[test]
+    fn complete_grooves_need_no_sounds() {
+        let text = "tempo = 90\nkey = \"A minor\"\nlayers.plain.pattern = \"1\"\n\
+                    layers.bell = { pattern = \"1\", sound = \"glass\" }\n\
+                    layers.pad = { pattern = \"1\", sound = \"warm-pad\", settings.levels = [1, 0.5] }";
+        let before = Arrangement::parse(text, &built_in).unwrap();
+        let complete = before.complete(&text.parse().unwrap()).to_string();
+        let none = |_: &str, _: &str| Err("no sounds".to_string());
+        let after = Arrangement::parse(&complete, &none).unwrap();
+        for name in ["plain", "bell", "pad"] {
+            assert!(after.plays_the_same(&before, name), "{complete}");
+        }
+    }
+
     /// Applies edits to a groove with one layer, `a`, and returns the text of the result.
     fn edit(layer: &str, edits: &[&str]) -> Result<String, String> {
         let groove =
             format!("tempo = 120\nkey = \"A minor\"\n[layers.a]\npattern = \"1\"\n{layer}");
         let edits: Vec<_> = edits.iter().map(|edit| edit.to_string()).collect();
         let table = edited(&groove.parse().unwrap(), &edits)?;
-        Arrangement::from_table(&table)?;
+        Arrangement::from_table(&table, &built_in)?;
         Ok(table.to_string())
     }
 
@@ -505,7 +577,8 @@ mod tests {
     /// affected counts as changed.
     #[test]
     fn unchanged_loops_keep_their_place() {
-        let read = |text: &str| Arrangement::parse(&format!("tempo = 90\n{text}")).unwrap();
+        let read =
+            |text: &str| Arrangement::parse(&format!("tempo = 90\n{text}"), &built_in).unwrap();
         let old = read(
             "key = \"A minor\"\nlayers.a.pattern = \"<1 2 3>\"\nlayers.b.pattern = \"<1 2>\"\n\
              layers.c = { pattern = \"1\", follow = \"none\", pitch = 60 }",
@@ -521,7 +594,7 @@ mod tests {
         let mut key = old.clone();
         key.key = Key::try_from("E minor".to_string()).unwrap();
         assert_eq!(same(&key), [false, false, true]);
-        new.rewind();
+        new.begin(0);
         assert_eq!(pitches(&new, 0), [[220.0], [262.0], [60.0]]);
     }
 
@@ -574,7 +647,7 @@ mod tests {
             "tempo = 90\nkey = \"A minor\"\nlayers = {}",
             "tempo = 90\nkey = \"A minor\"\nlayers.Bad.pattern = \"1\"",
         ] {
-            assert!(Arrangement::parse(text).is_err(), "{text}");
+            assert!(Arrangement::parse(text, &built_in).is_err(), "{text}");
         }
     }
 }

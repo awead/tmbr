@@ -2,7 +2,7 @@
 
 use crate::sound::Options;
 use clap::ValueEnum;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// One sine wave: frequency in Hz, starting amplitude, and exponential decay rate per second.
 pub type Partial = (f64, f64, f64);
@@ -10,7 +10,7 @@ pub type Partial = (f64, f64, f64);
 /// Which harmonics the overtones are taken from: every one, or only the odd or even ones.
 ///
 /// The variants have no documentation of their own because clap would print it in `--help`.
-#[derive(Clone, Copy, ValueEnum, Deserialize, PartialEq)]
+#[derive(Clone, Copy, ValueEnum, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Harmonics {
     All,
