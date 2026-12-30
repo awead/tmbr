@@ -1,0 +1,23 @@
+# An overdriven bass line whose filter whistles as it closes, over a wide pad and a kick.
+tempo = 124
+key = "A minor"
+chords = "<1 1 6 7>"
+
+[layers.acid]
+pattern = "1 1 8 1 5 1 8 3"
+octave = 1
+level = 0.35
+settings = { overtones = 40, drive = 4, cutoff = 2200, cutoff-end = 250, cutoff-time = 0.15, resonance = 7, release = 0.04, mono = true }
+
+[layers.pad]
+pattern = "[1,5] _ _ _"
+octave = 3
+level = 0.25
+settings = { overtones = 10, unison = 3, unison-spread = 0.8, drive = 2, cutoff = 1500, attack = 0.2, release = 0.4 }
+
+[layers.kick]
+sound = "kick"
+pattern = "1 1 1 1"
+follow = "none"
+pitch = 55
+level = 0.4
