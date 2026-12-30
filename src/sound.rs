@@ -147,7 +147,8 @@ impl Options {
     ///
     /// `levels` replaces `overtones` and `rolloff`, and `ratios` replaces `overtones`, `harmonics`
     /// and `inharmonicity`. An option on the command line therefore also overrides whatever
-    /// replaces it in the file, and the other way round.
+    /// replaces it in the file, and the other way round. The result never has both, so it can be
+    /// saved as a file.
     ///
     /// # Errors
     ///
@@ -171,15 +172,22 @@ impl Options {
         let replaces_ratios =
             self.overtones.is_some() || self.harmonics.is_some() || self.inharmonicity.is_some();
         let ratios = self.ratios.or(file.ratios.filter(|_| !replaces_ratios));
+        let levels = self.levels.or(file.levels.filter(|_| !replaces_levels));
 
         Ok(Self {
             pitches: self.pitches.or(file.pitches),
-            overtones: self.overtones.or(file.overtones),
+            overtones: self
+                .overtones
+                .or(file.overtones)
+                .filter(|_| levels.is_none() && ratios.is_none()),
             volume: self.volume.or(file.volume),
             duration: self.duration.or(file.duration),
-            rolloff: self.rolloff.or(file.rolloff),
-            harmonics: self.harmonics.or(file.harmonics),
-            levels: self.levels.or(file.levels.filter(|_| !replaces_levels)),
+            rolloff: self.rolloff.or(file.rolloff).filter(|_| levels.is_none()),
+            harmonics: self
+                .harmonics
+                .or(file.harmonics)
+                .filter(|_| ratios.is_none()),
+            levels,
             inharmonicity: self
                 .inharmonicity
                 .or(file.inharmonicity)

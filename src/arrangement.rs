@@ -504,12 +504,13 @@ pub mod tests {
     fn complete_grooves_need_no_sounds() {
         let text = "tempo = 90\nkey = \"A minor\"\nlayers.plain.pattern = \"1\"\n\
                     layers.bell = { pattern = \"1\", sound = \"glass\" }\n\
-                    layers.pad = { pattern = \"1\", sound = \"warm-pad\", settings.levels = [1, 0.5] }";
+                    layers.bass = { pattern = \"1\", sound = \"round-bass\", settings.levels = [1, 0.5] }\n\
+                    layers.pad = { pattern = \"1\", sound = \"warm-pad\", settings.ratios = [1, 2.7] }";
         let before = Arrangement::parse(text, &built_in).unwrap();
         let complete = before.complete(&text.parse().unwrap()).to_string();
         let none = |_: &str, _: &str| Err("no sounds".to_string());
         let after = Arrangement::parse(&complete, &none).unwrap();
-        for name in ["plain", "bell", "pad"] {
+        for name in ["plain", "bell", "bass", "pad"] {
             assert!(after.plays_the_same(&before, name), "{complete}");
         }
     }

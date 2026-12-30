@@ -361,8 +361,9 @@ impl Session {
             let Some(bar) = next else {
                 let done = format!("undone: {}", step.change);
                 self.music = self.past.pop().expect("there is a last step").before;
+                let done = self.undone(done, Vec::new());
                 self.save();
-                return Ok(self.undone(done, Vec::new()));
+                return Ok(done);
             };
             let done = format!("undone on bar {}: {}", bar + 1, step.change);
             let reversal = Group {
@@ -783,6 +784,9 @@ mod tests {
     fn a_failed_save_is_noted() {
         let mut session = session();
         edit(&mut session, None, &["layers.a.pattern = \"1\""]).unwrap();
+        assert!(session.status().to_string().contains("# cannot write"));
+        edit(&mut session, None, &["tempo = 90"]).unwrap();
+        undo(&mut session).unwrap();
         assert!(session.status().to_string().contains("# cannot write"));
     }
 
