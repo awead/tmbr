@@ -32,7 +32,7 @@ The web pages behind the facts and formulas in `tmbr`, and where each is used. E
 | [Bessel functions and sideband strength](https://cmtext.com/synthesis/chapter4_fm5.php) | How loud FM's sidebands are | `src/sound/fm.rs` |
 | [FM tutorial](https://www.sfu.ca/sonic-studio-webdav/cmns/Handbook5/handbook/fmtut.html) | A modulator at a whole multiple of the pitch sounds harmonic | `fm-ratio` in [Settings](settings.md#fm-ratio) |
 | [DLMF 10.14](https://dlmf.nist.gov/10.14) and [5.6](https://dlmf.nist.gov/5.6) | The limits on Bessel functions and factorials that keep FM from aliasing | `max_depth` in `src/sound/fm.rs` |
-| [Andrew Simper's paper on the state variable filter (PDF)](https://cytomic.com/files/dsp/SvfLinearTrapOptimised2.pdf) | The structure of the low-pass and high-pass filter, and damping as 1 / resonance | `src/sound/subtractive.rs` |
+| [Andrew Simper's paper on the state variable filter (PDF)](https://cytomic.com/files/dsp/SvfLinearTrapOptimised2.pdf) | The structure of the low-pass, band-pass and high-pass filter, and damping as 1 / resonance | `src/sound/subtractive.rs` |
 | [Simper's post to the music-dsp list](https://mail-archive.com/music-dsp@music.columbia.edu/msg02431.html) | The filter's cutoff formula, tan(π × cutoff / sample rate) | `Filter::step` in `src/sound/subtractive.rs` |
 | [SplitMix64](https://prng.di.unimi.it/splitmix64.c) | The random numbers for noise. The code is in the public domain | `Noise::sample` in `src/sound/noise.rs` |
 | [Loudness concepts and panning laws](https://www.cs.cmu.edu/~music/icm-online/readings/panlaws/) | Equal loudness wherever a sound is placed | `gains` in `src/sound/stereo.rs` |
@@ -51,9 +51,10 @@ The web pages behind the facts and formulas in `tmbr`, and where each is used. E
 ## Without a source
 
 - **Recipes and built-in sounds:** apart from the ratios above, their settings are guesses at what sounds right, not measurements of instruments.
-- **Defaults and limits:** choices made for `tmbr`, such as the stereo spread of 0.5. The limit of 1000 sine waves, counting a filter as three, and vibrato, tremolo and a pitch glide together as three, come from measuring one Mac.
+- **Defaults and limits:** choices made for `tmbr`, such as the stereo spread of 0.5. The limit of 1000 sine waves, counting a filter as three and its wobble as two more, and vibrato, tremolo and a pitch glide together as three, come from measuring one Mac.
 - **The session's window:** the `stty` options and the codes that clear the terminal are from general knowledge, and were tried on macOS.
 - **MIDI:** a note with a velocity of 0 counts as released is general knowledge. That macOS needs a run loop to find pedals plugged in later was measured.
 - **Vibrato and tremolo:** which depths and rates sound natural is from general knowledge.
+- **Filter:** how much a band leaves at each frequency is calculated from the filter's formula. That a voice on the telephone or a small radio has only a band of frequencies, that a vowel has several resonances, and which wobbles suit which sounds are from general knowledge.
 - **Sustain:** that synthesizers usually call the fall "decay" and the held level "sustain" is from general knowledge.
 - **Common conventions**, not looked up: hearing starts at about 20 Hz, and a sound has died away at -60 dB.

@@ -18,6 +18,7 @@ Plays one or more pitches, each with its harmonic overtone series, in stereo or 
     tmbr -p 50 -o 0 --pitch-start 30 --decay 0.4       # drum whose pitch drops
     tmbr -p 110 -o 60 --cutoff 800 --resonance 5       # filtered, like a classic synthesizer
     tmbr -p 55 -o 100 --cutoff 3000 --cutoff-end 150 --resonance 4 -d 1  # synth "wow"
+    tmbr -p 55 -o 100 --cutoff 500 --cutoff-wobble 2 --resonance 4  # wobbling bass
     tmbr --noise 1 --low-cut 7000 --decay 0.15 -d 0.2  # hi-hat from noise
     tmbr -p 220,277.18,329.63 --pitch-spread 1         # notes spread from left to right
     tmbr -p 220 -o 20 --mono                           # same sound left and right

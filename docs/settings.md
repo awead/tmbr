@@ -30,9 +30,12 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`noise`](#noise) | | 0 | How much of the sound is hiss |
 | [`low-cut`](#low-cut) | | 0 | Filters out low frequencies |
 | [`cutoff`](#cutoff) | | 0 | Filters out high frequencies |
-| [`resonance`](#resonance) | | 0.7 | How much the filter boosts its cutoff |
+| [`cutoff-type`](#cutoff-type) | | low | Whether the cutoff also filters out low frequencies |
+| [`resonance`](#resonance) | | 0.7 | How much the filter boosts its cutoff, or how narrow a band is |
 | [`cutoff-end`](#cutoff-end) | | | Where the filter glides to |
 | [`cutoff-time`](#cutoff-time) | | `duration` | How long the glide takes |
+| [`cutoff-wobble`](#cutoff-wobble) | | 0 | How far the filter sweeps up and down |
+| [`wobble-rate`](#wobble-rate) | | 1 | How fast the filter sweeps |
 | [`mono`](#mono) | | false | Same sound left and right |
 | [`pitch-spread`](#pitch-spread) | | 0.5 | How far apart the notes of a chord are |
 | [`overtone-spread`](#overtone-spread) | | 0.5 | How far overtones are moved left and right |
@@ -390,21 +393,21 @@ Puts the whole sound through a high-pass filter, the opposite of [`cutoff`](#cut
 |---|---|---|---|
 | 6% | 24% | 70% | 97% |
 
-The value is in Hz: 0, or from 20 to below the same upper limit as [`pitches`](#pitches). It can be combined with every other setting. Together with a higher `cutoff`, only the range between the two is left.
+The value is in Hz: 0, or from 20 to below the same upper limit as [`pitches`](#pitches). It can be combined with every other setting. Together with a higher `cutoff`, only the range between the two is left. For a narrower range, use [`cutoff-type`](#cutoff-type).
 
-- It never moves, and [`resonance`](#resonance) and `cutoff-end` only affect `cutoff`.
+- It never moves. [`resonance`](#resonance), [`cutoff-type`](#cutoff-type), [`cutoff-end`](#cutoff-end) and [`cutoff-wobble`](#cutoff-wobble) only affect `cutoff`.
 - Avoid a `low-cut` far above everything in the sound, or above the `cutoff`: next to nothing is left.
 - Filtered sounds are quieter. Raise `volume` to make up for it.
 
 ## cutoff
 
-Subtractive synthesis starts with a rich sound and takes frequencies away. This puts the whole sound, with all its pitches, overtones and FM, through a low-pass filter, which keeps what is below the cutoff and increasingly removes what is above it. 0 means no filter.
+Subtractive synthesis starts with a rich sound and takes frequencies away. This puts the whole sound, with all its pitches, overtones and FM, through a low-pass filter, which keeps what is below the cutoff and increasingly removes what is above it. 0 means no filter. To remove what is below the cutoff as well, set [`cutoff-type`](#cutoff-type).
 
     tmbr -p 110 -o 60 --cutoff 2000                 # slightly softened
     tmbr -p 110 -o 60 --cutoff 400                  # dark and muffled
     tmbr -p 220 -o 0 --fm-depth 5 --cutoff 1000     # FM without its harsh top
 
-How much is left at each frequency, with the default [`resonance`](#resonance):
+How much is left at each frequency, with the default `cutoff-type` and [`resonance`](#resonance):
 
 | Half the cutoff | The cutoff | Twice the cutoff | 4 times the cutoff |
 |---|---|---|---|
@@ -414,13 +417,43 @@ The value is in Hz: 0, or from 20 to below the same upper limit as [`pitches`](#
 
 - The filter can only remove what is there, so give it plenty of overtones, FM or [`noise`](#noise). With few overtones it does little.
 - It stays at the same frequency whatever the pitch, so high notes lose more overtones than low ones.
-- It also stays the same for the whole sound unless you set [`cutoff-end`](#cutoff-end).
+- It also stays the same for the whole sound unless you set [`cutoff-end`](#cutoff-end) or [`cutoff-wobble`](#cutoff-wobble).
 - Avoid cutoffs far below the pitch: the filter then removes nearly everything, and the sound is very quiet.
 - Filtered sounds are quieter, since part of the sound is gone. Raise [`volume`](#volume) to make up for it.
 
+## cutoff-type
+
+Which frequencies the filter keeps. It does nothing until [`cutoff`](#cutoff) is above 0.
+
+| Value | Keeps | Character |
+|---|---|---|
+| `low` | What is below the cutoff | Soft to muffled |
+| `band` | What is around the cutoff | Thin and boxed in, like a voice on the telephone |
+
+    tmbr -p 110 -o 60 --cutoff 1500 --cutoff-type band -v 0.6                                 # like a small radio
+    tmbr -p 110 -o 60 --cutoff 880 --cutoff-type band --resonance 20 -v 1                     # mostly harmonic 8
+    tmbr --noise 1 --cutoff 600 --cutoff-type band --resonance 5 -a 1 --release 1 -d 4 -v 1   # wind
+
+It takes `low` or `band`, and can be combined with every other setting. In a config file, write `cutoff-type = "band"`. To keep what is above a frequency, use [`low-cut`](#low-cut).
+
+How much a band leaves at each frequency depends on [`resonance`](#resonance):
+
+| Resonance | A quarter of the cutoff | Half | The cutoff | Twice | 4 times |
+|---|---|---|---|---|---|
+| 0.7 | 36% | 69% | 100% | 69% | 36% |
+| 2 | 13% | 32% | 100% | 32% | 13% |
+| 5 | 5% | 13% | 100% | 13% | 5% |
+| 20 | 1% | 3% | 100% | 3% | 1% |
+
+- A band removes much of the sound, and more with a higher resonance, so it gets quieter. Raise [`volume`](#volume) to make up for it.
+- [`cutoff-end`](#cutoff-end) and [`cutoff-wobble`](#cutoff-wobble) move the whole band.
+- Avoid a band where the sound has little, such as far below the pitch, or far from it with `-o 0`: next to nothing is left.
+
 ## resonance
 
-How strongly the filter boosts frequencies near the [`cutoff`](#cutoff). A partial right at the cutoff has its level multiplied by this value. It does nothing until `cutoff` is above 0.
+How strongly the filter boosts frequencies near the [`cutoff`](#cutoff). A partial right at the cutoff has its level multiplied by this value. With [`cutoff-type`](#cutoff-type) `band` there is no boost, and it sets how narrow the band is instead. It does nothing until `cutoff` is above 0.
+
+With the default `cutoff-type`:
 
 | Resonance | Character |
 |---|---|
@@ -431,17 +464,18 @@ How strongly the filter boosts frequencies near the [`cutoff`](#cutoff). A parti
 
     tmbr -p 110 -o 60 --cutoff 800 --resonance 0.7
     tmbr -p 110 -o 60 --cutoff 800 --resonance 5
-    tmbr -p 110 -o 60 --cutoff 880 --resonance 20   # harmonic 8 whistles
+    tmbr -p 110 -o 60 --cutoff 880 --resonance 20                          # harmonic 8 whistles
+    tmbr -p 110 -o 60 --cutoff 880 --cutoff-type band --resonance 5 -v 1   # a narrow band
 
 Any value above 0 works, and it can be combined with every other setting.
 
 - The boost is strongest when the cutoff is a harmonic of the pitch, such as 880 Hz for a pitch of 110 Hz.
-- The boost never takes the sound above [`volume`](#volume). If it would, the whole sound is turned down to fit and stays down. That happens in the first moments, or during a glide to [`cutoff-end`](#cutoff-end) as the filter reaches a loud overtone.
-- Avoid values above about 20. The filter then rings like a bell at the cutoff, so the start of the sound is slightly distorted while it is turned down, and the rest of the sound is drowned out.
+- The boost never takes the sound above [`volume`](#volume). If it would, the whole sound is turned down to fit and stays down. That happens in the first moments, or during a glide to [`cutoff-end`](#cutoff-end) or a [`cutoff-wobble`](#cutoff-wobble) as the filter reaches a loud overtone.
+- Avoid values above about 20. The filter then rings like a bell at the cutoff, so the start of the sound is slightly distorted while it is turned down, and the rest of the sound is drowned out. A band that narrow is mostly one overtone.
 
 ## cutoff-end
 
-Glides the filter from [`cutoff`](#cutoff) to this frequency in Hz, then holds it there. Going down, the sound closes and darkens: the classic synthesizer "wow". Going up, it opens and brightens. Without this setting the filter stays still. It does nothing until `cutoff` is above 0.
+Glides the filter from [`cutoff`](#cutoff) to this frequency in Hz, then holds it there. With the default [`cutoff-type`](#cutoff-type), going down, the sound closes and darkens: the classic synthesizer "wow". Going up, it opens and brightens. With `band`, the band moves. Without this setting there is no glide. It does nothing until `cutoff` is above 0.
 
     tmbr -p 110 -o 60 --cutoff 4000 --cutoff-end 200 --resonance 4     # closes
     tmbr -p 110 -o 60 --cutoff 200 --cutoff-end 4000 --resonance 4     # opens
@@ -450,6 +484,7 @@ Accepts the same values as `cutoff` apart from 0, and can be combined with every
 
 - The glide covers equal musical intervals in equal times: from 4000 to 250 Hz is 4 octaves, so half way through it is at 1000 Hz.
 - [`resonance`](#resonance) makes the movement much easier to hear, as it picks out one overtone after another.
+- A [`cutoff-wobble`](#cutoff-wobble) comes on top of the glide, and goes on after it.
 - Avoid ending far below the pitch unless you want the sound to fade away, because the filter then removes nearly everything.
 - Avoid starting a glide with a high resonance on a loud overtone, or on the pitch itself, during a long [`attack`](#attack). The boost there turns the whole sound down before you can hear it, so the rest is much too quiet. Start the glide elsewhere, or lower the resonance.
 
@@ -461,6 +496,38 @@ Seconds the filter takes to glide to [`cutoff-end`](#cutoff-end). Without this s
     tmbr -p 55 -o 100 --cutoff 3000 --cutoff-end 150 --cutoff-time 4 --resonance 4 -d 5       # slow sweep
 
 Any value above 0 works, and it can be combined with every other setting. If it is longer than the duration, the sound stops before the glide ends. Avoid values under about 0.02 seconds: the glide is then over before you can hear it.
+
+## cutoff-wobble
+
+Sweeps the filter up and down around the [`cutoff`](#cutoff), again and again. The value is how far it goes each way, in octaves: with a cutoff of 1000 Hz, 2 goes up to 4000 and down to 250 Hz. 0 keeps it still. It does nothing until `cutoff` is above 0.
+
+| Wobble | Character |
+|---|---|
+| 0.3 to 1 | Gentle movement, for pads and wind |
+| 1 to 2 | Clearly opens and closes, like a wah pedal |
+| 2 to 3 | From muffled to bright: the wobbling synth bass |
+
+    tmbr -p 110 -o 40 --cutoff 800 --cutoff-wobble 1.5 --wobble-rate 2 --resonance 4 -d 3           # wah-wah
+    tmbr -p 220,261.63,329.63 -o 40 --cutoff 900 --cutoff-wobble 1 --wobble-rate 0.2 -a 1 -d 10     # pad that slowly shifts
+
+Any value from 0 works, as long as the filter stays in the range that `cutoff` accepts, at both ends of the sweep. Otherwise it is an error: a cutoff of 8000 with a wobble of 2 would reach 32000 Hz. With a [`cutoff-end`](#cutoff-end), the same goes for the sweep around that. It can be combined with every other setting.
+
+- It starts at the cutoff, going up first, at the beginning of every note. In a groove, notes that start at different times therefore sweep separately.
+- It goes the same musical interval up as down, and is the same left and right.
+- With a `cutoff-end`, it sweeps around the glide, and goes on around `cutoff-end` when the glide is over.
+- [`resonance`](#resonance) makes it easier to hear, and so do plenty of overtones or [`noise`](#noise).
+- Avoid a wobble that takes the filter far below the pitch, unless you want the sound to nearly disappear in each sweep.
+
+## wobble-rate
+
+How many times per second the [`cutoff-wobble`](#cutoff-wobble) sweeps up and down. It does nothing while `cutoff-wobble` is 0.
+
+    tmbr -p 55 -o 100 --cutoff 500 --cutoff-wobble 2 --wobble-rate 4 --resonance 4 -d 3      # fast wobbling bass
+    tmbr -p 55 -o 100 --cutoff 500 --cutoff-wobble 2 --wobble-rate 0.25 --resonance 4 -d 8   # one sweep in 4 seconds
+
+Any value above 0 and up to 20 works. It counts seconds and not beats, so it doesn't follow the tempo of a groove. For 2 sweeps in a beat at 90 beats per minute, use 90 / 60 × 2 = 3.
+
+- Avoid slow rates for short notes: they end before the sweep gets far. A full sweep takes 1 / `wobble-rate` seconds.
 
 ## mono
 
@@ -546,7 +613,7 @@ duration = 8
     tmbr --config bell.toml
     tmbr --config bell.toml -p 392 -v 0.5    # same bell, lower and louder
 
-Lists use square brackets and `harmonics` needs quotes: `harmonics = "odd"`. Unknown keys are an error, so typos are caught.
+Lists use square brackets, and `harmonics` and `cutoff-type` need quotes: `harmonics = "odd"`. Unknown keys are an error, so typos are caught.
 
 ### Combining settings
 
