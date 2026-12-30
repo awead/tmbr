@@ -264,6 +264,23 @@ mod tests {
         }
     }
 
+    /// Every web link in the other pages must be listed with the references.
+    #[test]
+    fn links_are_in_the_references() {
+        let references = include_str!("../docs/references.md");
+        for page in [
+            include_str!("../README.md"),
+            include_str!("../docs/settings.md"),
+            include_str!("../docs/sounds.md"),
+            include_str!("../docs/grooves.md"),
+        ] {
+            for link in page.split("](http").skip(1) {
+                let link = format!("](http{})", link.split(')').next().unwrap());
+                assert!(references.contains(&link), "references.md needs {link}");
+            }
+        }
+    }
+
     /// Every function in `src/`, tests included, needs a `///` comment above its attributes.
     #[test]
     fn every_function_is_documented() {

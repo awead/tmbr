@@ -19,7 +19,7 @@ Plays one or more pitches, each with its harmonic overtone series, in stereo or 
     tmbr -p 220 -o 20 --mono                           # same sound left and right
     tmbr --config chord.toml --volume 0.5              # options override the file
 
-See [Settings](docs/settings.md) for every option in detail and [Sounds](docs/sounds.md) for recipes: strings, bells, organs, drums and more.
+See [Settings](docs/settings.md) for every option in detail and [Sounds](docs/sounds.md) for recipes: strings, bells, organs, drums and more. [References](docs/references.md) lists the web sources behind them.
 
 To play over a looping chord progression, use a [groove](docs/grooves.md): a file with a tempo, a key, chords and layers.
 

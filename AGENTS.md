@@ -39,9 +39,10 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 - `docs/settings.md`: every option, with its default, accepted values, what it can't be combined with, values to avoid and why, and examples. A warning belongs here even if `docs/sounds.md` has it too. Update it when any of these change, including when an option is renamed or removed.
 - `docs/sounds.md`: recipes. Fix any that the change breaks or makes sound different, and add one when a new option makes a new kind of sound possible.
 - `docs/grooves.md`: every key of a groove file, the notation, and the built-in sounds, under the same rules as `docs/settings.md`.
+- `docs/references.md`: the web pages behind facts, formulas and notation. When you use one, open it, check that it supports the claim, and list it there with where it is used; take it out when nothing uses it. If a fact is calculated, measured, a guess or from general knowledge, say so there. Never list a page you haven't opened.
 - `README.md`: the short overview and config example.
 
-`cargo test` fails if an option has no `## <name>` section in `docs/settings.md`, or if a documented `tmbr` command or TOML block is invalid. It cannot tell whether the descriptions, defaults or sounds are still right, so check those yourself. In each page, `--config` examples are tested against the first TOML block. Every groove in `docs/grooves.md` and `grooves/` must play, and the page must name every built-in sound; its other tables are for you to check. If a change needs no docs update, say so when you report it.
+`cargo test` fails if an option has no `## <name>` section in `docs/settings.md`, or if a documented `tmbr` command or TOML block is invalid. It cannot tell whether the descriptions, defaults or sounds are still right, so check those yourself. In each page, `--config` examples are tested against the first TOML block. Every groove in `docs/grooves.md` and `grooves/` must play, and the page must name every built-in sound; its other tables are for you to check. Every web link in the other pages must also be in `docs/references.md`. If a change needs no docs update, say so when you report it.
 
 ## Rules
 
