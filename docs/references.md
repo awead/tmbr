@@ -1,0 +1,47 @@
+# References
+
+The web pages behind the facts and formulas in `tmbr`, and where each is used. Every page was opened and checked against the code on 2026-12-29, unless it says otherwise. Many of these facts were first written from general knowledge, and checked against these pages later.
+
+## Notation and music theory
+
+| Source | What it supports | Used in |
+|---|---|---|
+| [TidalCycles: mini-notation](https://tidalcycles.org/docs/reference/mini_notation/) | What `~`, `_`, `[ ]`, `,` and `< >` mean | `src/notation.rs`, [Grooves](grooves.md#patterns) |
+| [Tidal's source code](https://github.com/tidalcycles/Tidal) | Details the page leaves out, such as `_` inside `< >` | `src/notation.rs` |
+| [Nashville Number System](https://en.wikipedia.org/wiki/Nashville_Number_System) | Writing chords as numbers. `tmbr` differs: it counts within the key you choose, also in minor, and the key sets the type of each chord | [Grooves](grooves.md#patterns) |
+| [Modes](https://en.wikipedia.org/wiki/Mode_(music)) | The steps of the seven modes | `MODES` in `src/music.rs` |
+| [Five-limit tuning](https://en.wikipedia.org/wiki/Five-limit_tuning) | The twelve pure ratios: the page's asymmetric scale | `PURE` in `src/music.rs` |
+| [Note names and frequencies](https://newt.phys.unsw.edu.au/jw/notes.html) | A = 440 Hz and twelve equal semitones | `Step::hz` in `src/music.rs` |
+
+## Strings, bells, bars and drums
+
+| Source | What it supports | Used in |
+|---|---|---|
+| [Inharmonicity](https://en.wikipedia.org/wiki/Inharmonicity) | The stiff string formula. `tmbr` scales it so the fundamental stays on pitch | `stretch` in `src/additive.rs` |
+| [Entropy-based tuning of musical instruments](https://arxiv.org/pdf/1203.5101) | Piano strings start at an inharmonicity of about 0.0002 in the bass and rise from there | `inharmonicity` in [Settings](settings.md#inharmonicity) |
+| [Strike tone](https://en.wikipedia.org/wiki/Strike_tone) | The church bell's ratios from 0.5 to 4 | [Sounds](sounds.md#bells-bars-and-drums) |
+| [Marimbas and xylophones](https://euphonics.org/3-3-marimbas-and-xylophones/) | A plain bar's second partial at 2.76. The others, 5.4 and 8.93, are calculated from the equation for a free bar | [Sounds](sounds.md#bells-bars-and-drums) |
+| [The structure of the marimba](https://www.yamaha.com/en/musical_instrument_guide/marimba/mechanism/mechanism003.html) | Marimba bars tuned to 1, 4 and 10 | [Sounds](sounds.md#bells-bars-and-drums) |
+| [Vibrational modes of a circular membrane](https://www.acs.psu.edu/drussell/Demos/MembraneCircle/Circle.html) | The drum's ratios, except 2.65, which is calculated from the same equation | [Sounds](sounds.md#bells-bars-and-drums) |
+| [Residue](https://www.sfu.ca/sonic-studio-webdav/cmns/Handbook5/handbook/Residue.html) | Hearing a fundamental that isn't there | [Sounds](sounds.md#experiments) |
+
+## Synthesis
+
+| Source | What it supports | Used in |
+|---|---|---|
+| [Bessel functions and sideband strength](https://cmtext.com/synthesis/chapter4_fm5.php) | How loud FM's sidebands are | `src/fm.rs` |
+| [FM tutorial](https://www.sfu.ca/sonic-studio-webdav/cmns/Handbook5/handbook/fmtut.html) | A modulator at a whole multiple of the pitch sounds harmonic | `fm-ratio` in [Settings](settings.md#fm-ratio) |
+| [DLMF 10.14](https://dlmf.nist.gov/10.14) and [5.6](https://dlmf.nist.gov/5.6) | The limits on Bessel functions and factorials that keep FM from aliasing | `max_depth` in `src/fm.rs` |
+| [Andrew Simper's paper on the state variable filter (PDF)](https://cytomic.com/files/dsp/SvfLinearTrapOptimised2.pdf) | The low-pass filter's structure, and damping as 1 / resonance | `src/subtractive.rs` |
+| [Simper's post to the music-dsp list](https://mail-archive.com/music-dsp@music.columbia.edu/msg02431.html) | The filter's cutoff formula, tan(π × cutoff / sample rate) | `Filter::step` in `src/subtractive.rs` |
+| [Loudness concepts and panning laws](https://www.cs.cmu.edu/~music/icm-online/readings/panlaws/) | Equal loudness wherever a sound is placed | `gains` in `src/stereo.rs` |
+
+## Libraries
+
+[clap](https://docs.rs/clap/), [rodio](https://docs.rs/rodio/), [cpal](https://docs.rs/cpal/), [serde](https://serde.rs/) and [toml](https://docs.rs/toml/). Their versions are in `Cargo.toml` and `Cargo.lock`, and were checked on [crates.io](https://crates.io/).
+
+## Without a source
+
+- **Recipes and built-in sounds:** apart from the ratios above, their settings are guesses at what sounds right, not measurements of instruments.
+- **Defaults and limits:** choices made for `tmbr`, such as the stereo spread of 0.5. The limit of 1000 sine waves comes from measuring one Mac.
+- **Common conventions**, not looked up: hearing starts at about 20 Hz, and a sound has died away at -60 dB.

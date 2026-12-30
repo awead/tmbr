@@ -17,11 +17,17 @@ pub const MIN_HZ: f64 = 20.0;
 const MAX_HZ: f64 = 24_000.0;
 /// Fade at each end, so the tone doesn't start or stop with a click.
 const FADE_SECS: f64 = 0.01;
+/// The sounds that come with the program, by name.
+pub const BUILT_IN: [(&str, &str); 3] = [
+    ("glass", include_str!("../sounds/glass.toml")),
+    ("round-bass", include_str!("../sounds/round-bass.toml")),
+    ("warm-pad", include_str!("../sounds/warm-pad.toml")),
+];
 
 /// The options that describe a sound, both on the command line and in a config file.
 ///
 /// An option that is `None` was not given, so its default applies.
-#[derive(clap::Args, Deserialize, Default)]
+#[derive(clap::Args, Clone, Deserialize, Default)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Options {
     /// Fundamental pitches in Hz, comma separated, all played at once [default: 440]
@@ -131,6 +137,21 @@ pub struct Options {
 }
 
 impl Options {
+    /// Returns the built-in sound of this name.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message that lists the names if there is none.
+    pub fn built_in(name: &str) -> Result<Self, String> {
+        let Some((_, text)) = BUILT_IN.iter().find(|(known, _)| *known == name) else {
+            let names = BUILT_IN.map(|(known, _)| known).join(", ");
+            return Err(format!(
+                "there is no sound `{name}`; the sounds are {names}"
+            ));
+        };
+        toml::from_str(text).map_err(|e| format!("{name}: {e}"))
+    }
+
     /// Combines command line options with those from the config file; the command line wins.
     ///
     /// `levels` replaces `overtones` and `rolloff`, and `ratios` replaces `overtones`, `harmonics`
@@ -311,6 +332,12 @@ impl Tone {
             release,
             rate,
         })
+    }
+
+    /// Returns how many sine waves have to be computed for each sample, which is most of the work.
+    pub fn sines(&self) -> usize {
+        let modulated = self.modulators.iter().filter(|m| m.is_active()).count();
+        self.partials.len() + modulated
     }
 
     /// Returns the volume at the current position, from 0 to 1, as set by attack and release.

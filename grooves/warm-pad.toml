@@ -1,0 +1,10 @@
+# A slow pad over four chords: Em, C, G and D, two bars each.
+tempo = 96
+key = "E minor"
+chords = "<1 _ 6 _ 3 _ 7 _>"
+
+[layers.pad]
+sound = "warm-pad"
+pattern = "<[1,3,5,8] _>"
+octave = 2
+level = 0.6

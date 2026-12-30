@@ -1,0 +1,22 @@
+# The same four chords under a moving bass and an arpeggio.
+tempo = 96
+key = "E minor"
+chords = "<1 _ 6 _ 3 _ 7 _>"
+
+[layers.pad]
+sound = "warm-pad"
+pattern = "<[1,3,5,8] _>"
+octave = 2
+level = 0.25
+
+[layers.bass]
+sound = "round-bass"
+pattern = "1 ~ ~ 1 5 ~ 8 ~"
+octave = 1
+level = 0.35
+
+[layers.arp]
+sound = "glass"
+pattern = "1 3 5 8 <10 12> 8 5 3"
+octave = 3
+level = 0.12
