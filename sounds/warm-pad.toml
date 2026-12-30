@@ -1,0 +1,5 @@
+harmonics = "odd"
+attack = 2
+release = 2.5
+cutoff = 1200
+pitch-spread = 1

@@ -1,0 +1,114 @@
+# Grooves
+
+A groove is a TOML file with a tempo, a key, a chord sequence and any number of layers that loop over it. `tmbr` keeps the time and plays it until you press Ctrl-C:
+
+    tmbr groove grooves/warm-pad.toml               # a slow pad over four chords
+    tmbr groove grooves/night-drive.toml            # the same chords with a bass and an arpeggio
+    tmbr groove grooves/night-drive.toml -v 0.3     # quieter
+
+`--volume` (`-v`) sets the loudness of the whole mix, from 0 to 1. The default is 1.
+
+## A complete example
+
+```toml
+tempo = 96                      # beats per minute, 20 to 400
+beats = 4                       # beats in a bar, 1 to 32
+key = "E minor"                 # a note and a mode
+chords = "<1 _ 6 _ 3 _ 7 _>"    # Em, C, G and D, two bars each
+strict = false                  # true refuses notes outside the key
+tuning = "equal"                # or pure
+reference = 440                 # Hz of the A above middle C, 400 to 480
+
+[layers.pad]
+sound = "warm-pad"
+pattern = "<[1,3,5,8] _>"       # four notes together, held for two bars
+octave = 2
+level = 0.25
+
+[layers.bass]
+sound = "round-bass"
+pattern = "1 ~ ~ 1 5 ~ 8 ~"     # eighth notes and rests
+octave = 1
+settings = { cutoff = 700 }     # brighter than the built-in sound
+
+[layers.drone]
+pattern = "1"
+octave = 3
+follow = "key"                  # stays on E whatever the chord
+level = 0.05
+
+[layers.tick]
+pattern = "1 1 1 1"
+follow = "none"                 # not part of the harmony
+pitch = 1000
+settings = { overtones = 0, decay = 0.05 }
+level = 0.05
+```
+
+Only `tempo`, `key` and one layer with a `pattern` are required.
+
+## The whole groove
+
+| Key | Default | Meaning |
+|---|---|---|
+| `tempo` | | Beats per minute. In 6/8, count the eighths |
+| `beats` | 4 | Beats in a bar: 3 for a waltz, 6 for 6/8 |
+| `key` | | A note from `A` to `G`, with `#` or `b` if needed, and a mode: major, minor, dorian, phrygian, lydian, mixolydian or locrian |
+| `chords` | `"1"` | The chord sequence: a [pattern](#patterns) of steps, without `~`, `,`, `b` or `#` |
+| `strict` | false | Refuses `b` and `#` in the layers, so every note is in the key. A layer with `follow = "none"` can have any `pitch` |
+| `tuning` | `"equal"` | `"equal"` matches guitars and pianos. `"pure"` tunes each note as a simple ratio to the first note of the key: chords on step 1 are smooth, but some others, such as the one on step 2 of a major key, are rough |
+| `reference` | 440 | The A to tune to. Use it if your instrument isn't at 440 Hz |
+
+## Layers
+
+Each layer is a table named `[layers.name]`. Names use lowercase letters, digits and hyphens.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `pattern` | | What it plays. See [Patterns](#patterns) |
+| `sound` | | A [built-in sound](#sounds) to start from. Without one, it is the plain sound of `tmbr` |
+| `settings` | | Changes to the sound, with the names from [Settings](settings.md). `pitches`, `duration` and `volume` aren't allowed, because the pattern and `level` set them |
+| `octave` | 3 | Octave of step 1, 0 to 9, as on a piano: middle C starts octave 4, and a guitar's lowest string is E in octave 2 |
+| `level` | 0.3 | Loudness, 0 to 1. A chord is as loud as a single note |
+| `mute` | false | Silences the layer |
+| `follow` | `"chords"` | What steps count from: `"chords"`, `"key"` to stay put when the chord changes, or `"none"` to play `pitch` for every step |
+| `pitch` | | Hz, only with `follow = "none"` |
+
+If the layers together would go above full volume, a limiter turns the whole mix down for a moment. If you hear it dip, lower the levels or `--volume`.
+
+## Patterns
+
+A pattern fills one bar and repeats. Numbers are steps of the key: in E minor, 1 is E, 3 is G and 8 is the next E.
+
+| Write | Meaning | Example |
+|---|---|---|
+| spaces | Split the bar evenly | `1 3 5 8` plays four quarter notes in 4/4 |
+| `~` | Rest | `1 ~ ~ 5` |
+| `_` | Hold the note before it longer | `1 _ _ 5` |
+| `[ ]` | Fit several notes into one place | `1 [3 5] 8` |
+| `,` inside `[ ]` | Play together | `[1,3,5]` |
+| `< >` | A different entry each bar | `<1 6 3 7>` |
+| `_` inside `< >` | Hold the entry before it for another bar | `<1 _ 5 _>`, only if the `< >` is the whole pattern |
+| `b` or `#` before a step | A semitone lower or higher | `b5`, `#7` |
+
+Layers count their steps from the current chord. Over the chord on step 6 of E minor, which is C, the pattern `[1,3,5]` plays C, E and G. A note keeps the chord it starts on. The type of each chord comes from the key, so step 5 of a minor key is a minor chord. For the major one, write `#3` in the layer over that chord.
+
+The notation is a small part of [TidalCycles' mini-notation](https://tidalcycles.org/docs/reference/mini_notation/), and other Tidal symbols are errors. Unlike in Tidal, steps count from 1.
+
+Patterns of different lengths drift against each other, which suits ambient music: try `<1 ~ ~ 5 ~>` over `<8 ~ 7>`.
+
+## Sounds
+
+| Name | Sound |
+|---|---|
+| `warm-pad` | Hollow, slow swell and fade, spread wide |
+| `round-bass` | Soft bass |
+| `glass` | Small, clear bell |
+
+A note's `release` comes after its length in the pattern, so chords can overlap. That is why the pad flows from one chord into the next. In a single sound, `release` is part of the duration instead.
+
+`attack` is part of the note's length. `warm-pad` takes 2 seconds to swell, so give it notes of at least that long. A sound with `decay` still stops at the end of its note, so add `release` to let short notes ring. Without `cutoff-time`, a filter glide to `cutoff-end` lasts through the release too, so set it if the filter moves too slowly.
+
+## Limits
+
+About 1000 sine waves can sound at once on a device at 48000 Hz, and fewer at higher rates. Every overtone is one, FM doubles that, and notes that are still fading count too. A groove that could go above the limit is refused before it plays.

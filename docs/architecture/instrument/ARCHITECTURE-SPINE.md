@@ -44,12 +44,13 @@ flowchart TD
   session --> engine
   arrangement --> notation
   arrangement --> music
+  arrangement --> sound
   engine --> arrangement
   engine --> sound
   sound --> synth[additive, fm, subtractive, stereo, noise]
 ```
 
-An arrow means "calls or uses"; there are no other dependencies between modules. `session` starts `window` and `midi` and gives them a channel to send commands on; they never call it. `command` holds only message types and the socket client; `session` serves them.
+An arrow means "calls or uses"; there are no other dependencies between modules. `session` starts `window` and `midi` and gives them a channel to send commands on; they never call it. `command` holds only message types and the socket client; `session` serves them. `arrangement` uses `sound` only for the options and built-in sounds, not for audio.
 
 ### AD-1 — Only the session changes the music
 
@@ -61,13 +62,13 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `engine`, `session`, all clients
 - **Prevents:** clocks that drift apart
-- **Rule:** Time is the count of audio samples generated. Everyone else speaks in bars, numbered from 1 at `play`. Tempo and meter belong to the arrangement and change only on a bar line. Tempo is beats per minute, where a beat is the meter's lower number.
+- **Rule:** Time is the count of audio samples generated. Everyone else speaks in bars, numbered from 1 at `play`. Tempo and beats per bar belong to the arrangement and change only on a bar line. Tempo is beats per minute; in 6/8 a beat is an eighth.
 
 ### AD-3 — When a change lands
 
 - **Binds:** `command`, `session`, `engine`
 - **Prevents:** each client timing changes differently
-- **Rule:** Musical changes land on the next bar line by default, or `in N` bars: the current bar plus N, counted when the session receives the command, so `in 1` is the default. If the change can't be ready in time it moves to the following bar. The reply is sent once the bar is certain and names it; the bar then never moves. Changes for the same bar apply in order of arrival. `stop` and the master volume act at once.
+- **Rule:** Musical changes land on the next bar line by default, or `in N` bars: the current bar plus N, counted when the session receives the command, so `in 1` is the default. If the change can't be ready in time it moves to the following bar. The reply is sent once the bar is certain and names it; the bar then never moves. Changes for the same bar apply in order of arrival. `stop` and the master volume act at once, so they apply to blocks already generated.
 
 ### AD-4 — Stopped means stopped
 
@@ -121,13 +122,13 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `engine`, `session`
 - **Prevents:** dropouts
-- **Rule:** The audio thread does no locking, allocation, file access, parsing or waiting. The engine is one endless `Source`, given to rodio once. Notes are built ahead on another thread, handed over ready to play, and returned to be freed. `engine` decides what is too heavy for real time; any group that would exceed it is refused.
+- **Rule:** The audio thread does no locking, allocation, file access, parsing or waiting. It only plays blocks of finished samples, which the engine generates about 0.2 seconds ahead on another thread, and hands used blocks back. It gets one endless `Source`, given to rodio once. `engine` decides what is too heavy for real time; any group that would exceed it is refused.
 
 ### AD-13 — One event, one `Tone`
 
 - **Binds:** `engine`, `sound`
 - **Prevents:** a second synthesis path, or chords that lose their stereo spread
-- **Rule:** Notes in a layer that start together and last equally long are one `Tone` with several pitches; others are separate `Tone`s. The layer supplies pitches, and the pattern the length, which includes the release; a sound never contains them. `Tone` follows the synthesis rules in `AGENTS.md`, unchanged.
+- **Rule:** Notes in a layer that start together and last equally long are one `Tone` with several pitches; others are separate `Tone`s. The layer supplies pitches and the pattern the length; a sound never contains them. The sound's release follows that length, so notes overlap. `Tone` follows the synthesis rules in `AGENTS.md`, unchanged.
 
 ### AD-14 — The engine keeps the mix from clipping
 
@@ -158,7 +159,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 | Concern | Convention |
 | --- | --- |
 | Names | Layers, sounds and grooves: lowercase letters, digits and hyphens |
-| Files | TOML in `~/.config/tmbr/sounds/` and `grooves/`; built-in sounds ship in the binary, and a user's file of the same name wins. Grooves store full sound settings |
+| Files | TOML in `~/.config/tmbr/sounds/` and `grooves/`; built-in sounds ship in the binary, and a user's file of the same name wins (step 4). Grooves store full sound settings |
 | Sounds | The existing option names, without `pitches`, `duration` and `volume` |
 | Errors | One plain sentence for the user, as today; never end a session over a bad command |
 | Guide for the LLM | `docs/playing.md`, also printed by `tmbr guide`; its examples are tested. It tells the LLM to change only what was asked |
@@ -192,7 +193,7 @@ flowchart LR
 Build order; each step works by itself:
 
 1. Move `Tone` and its options from `main.rs` to `sound`. Nothing sounds different.
-2. `music`, `notation`, `arrangement`, `engine`: play an arrangement from a file, in the format grooves will use.
+2. `music`, `notation`, `arrangement`, `engine`: `tmbr groove` plays an arrangement from a file, in the format saved grooves will use.
 3. `command`, `session`, `window`, `cli`: an LLM can play it, with keys for stop and volume.
 4. Undo, with its key, and saved grooves.
 5. `midi`: the same controls on a pedal.

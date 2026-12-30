@@ -21,6 +21,10 @@ Plays one or more pitches, each with its harmonic overtone series, in stereo or 
 
 See [Settings](docs/settings.md) for every option in detail and [Sounds](docs/sounds.md) for recipes: strings, bells, organs, drums and more.
 
+To play over a looping chord progression, use a [groove](docs/grooves.md): a file with a tempo, a key, chords and layers.
+
+    tmbr groove grooves/night-drive.toml               # pad, bass and arpeggio, until Ctrl-C
+
 Config file (every key is optional):
 
 ```toml

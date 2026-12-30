@@ -1,0 +1,5 @@
+overtones = 10
+rolloff = 1.2
+decay = 3
+release = 0.1
+cutoff = 500

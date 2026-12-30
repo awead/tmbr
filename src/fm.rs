@@ -79,11 +79,16 @@ pub struct Modulator {
 }
 
 impl Modulator {
+    /// Returns whether it changes the partial at all.
+    pub fn is_active(&self) -> bool {
+        self.depth != 0.0
+    }
+
     /// Returns how far to shift the partial's phase at this moment, in radians.
     ///
     /// Without FM this skips the sine, so plain additive sounds cost no more to play.
     pub fn phase(&self, secs: f64) -> f64 {
-        if self.depth == 0.0 {
+        if !self.is_active() {
             return 0.0;
         }
         self.depth * (-self.decay_rate * secs).exp() * (TAU * self.hz * secs).sin()
