@@ -22,9 +22,10 @@ use std::{
     path::Path,
     sync::{
         Arc,
-        mpsc::{Receiver, Sender, channel},
+        mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     },
     thread::spawn,
+    time::Duration,
 };
 use toml::Table;
 
@@ -37,6 +38,8 @@ const VOLUME_STEP: f64 = 0.1;
 const MAX_UNDO: usize = 100;
 /// How often to try an undo again if the next bar comes too soon.
 const UNDO_TRIES: usize = 10;
+/// How long to wait for a request before looking for changes that have landed.
+const SETTLE: Duration = Duration::from_secs(1);
 
 /// Returns a volume with two decimals.
 fn rounded(volume: f64) -> f64 {
@@ -454,12 +457,21 @@ impl Session {
     }
 
     /// Handles requests on a thread of its own from now on, and returns the way to send them.
+    ///
+    /// Without a window nobody asks for the status, so the thread also looks by itself for changes
+    /// that have landed, or they wouldn't be saved.
     pub fn start(mut self) -> Remote {
         let controls = self.player.controls();
         let (requests, queue) = channel::<(Request, Sender<Reply>)>();
         spawn(move || {
-            for (request, answer) in queue {
-                let _ = answer.send(self.handle(request).unwrap_or_else(Reply::Error));
+            loop {
+                match queue.recv_timeout(SETTLE) {
+                    Ok((request, answer)) => {
+                        let _ = answer.send(self.handle(request).unwrap_or_else(Reply::Error));
+                    }
+                    Err(RecvTimeoutError::Timeout) => drop(self.settle()),
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
             }
         });
         Remote {
@@ -599,7 +611,7 @@ pub fn run(player: Player, directory: &Path, listener: UnixListener) {
 mod tests {
     use super::*;
     use crate::{arrangement::tests::built_in, command::send, library};
-    use std::{num::NonZero, thread::sleep, time::Duration};
+    use std::{num::NonZero, thread::sleep};
 
     /// Returns a session without a device, so the music never gets beyond what is generated ahead.
     fn session() -> Session {
@@ -831,6 +843,29 @@ mod tests {
         edit(&mut session, None, &["tempo = 90"]).unwrap();
         undo(&mut session).unwrap();
         assert!(session.status().to_string().contains("# cannot write"));
+    }
+
+    /// A change that has landed is saved although no request follows it, as in a session without a
+    /// window.
+    #[test]
+    fn saves_without_being_asked() {
+        let directory = library::tests::directory();
+        let (mut session, output) = with_output();
+        session.library = Library::new(directory.clone());
+        edit(&mut session, None, &["layers.a.pattern = \"1\""]).unwrap();
+        start(&mut session);
+        edit(&mut session, None, &["tempo = 90"]).unwrap();
+        assert_eq!(session.pending.len(), 1);
+        let _remote = session.start();
+        spawn(move || output.for_each(drop));
+        let library = Library::new(directory.clone());
+        let saved = || library.groove("last").unwrap()["tempo"].as_integer() == Some(90);
+        let landed = (0..100).any(|_| {
+            sleep(SETTLE / 10);
+            saved()
+        });
+        assert!(landed);
+        fs::remove_dir_all(directory).unwrap();
     }
 
     /// Edits before `play` make no sound and need no bar, and only `play` starts the music.

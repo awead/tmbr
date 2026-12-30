@@ -498,7 +498,8 @@ impl Playback {
 
     /// Returns the next left and right sample, or silence if none is ready in time.
     ///
-    /// Blocks from before a stop fade out, and what is left of them is skipped.
+    /// Blocks from before a stop fade out, and what is left of them is skipped. Music that starts
+    /// from silence has the right volume at once, because nothing glides while nothing plays.
     fn frame(&mut self) -> [Sample; 2] {
         let run = self.controls.run.load(Relaxed);
         while self.next == self.block.samples.len() || self.block.run != run && self.fade == 0.0 {
@@ -506,6 +507,9 @@ impl Playback {
                 return [0.0; 2];
             };
             if block.run == run {
+                if self.fade == 0.0 {
+                    self.volume = self.controls.volume();
+                }
                 self.fade = 1.0;
                 self.controls.bar.store(block.bar, Relaxed);
             }
@@ -762,6 +766,24 @@ mod tests {
         player.play(drone);
         assert!(loudest(&listen(&mut output, 0.3)) > 0.05);
         assert_eq!(player.controls().bar(), 0);
+    }
+
+    /// Music starts at the volume that was set while nothing played, before the first start and
+    /// after a stop.
+    #[test]
+    fn starts_at_the_volume_that_was_set() {
+        let (mut player, mut output) = device();
+        let loud = "layers.a = { pattern = \"1\", level = 1, settings.overtones = 0 }";
+        let loud = arrangement(loud).unwrap();
+        for volume in [0.1, 0.05] {
+            player.controls().change_volume(|_| volume);
+            player.play(loud.clone());
+            let peak = loudest(&listen(&mut output, 0.3));
+            assert!(peak > 0.0 && peak <= volume + 1e-6, "{peak}");
+            player.stop();
+            listen(&mut output, 0.3);
+            player.controls().change_volume(|_| 1.0);
+        }
     }
 
     /// A change is refused once its bar has been generated.
