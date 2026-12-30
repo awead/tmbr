@@ -4,7 +4,7 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 
 ## How to shape a sound
 
-1. **Steady or ringing?** Leave `decay` off for organ and wind sounds. Set it for anything plucked or struck. Add `attack` for a soft start and `release` for a soft end, as in wind and bowed sounds. Add `sustain` for a strong start that settles into a quieter note, as in brass and synthesizers.
+1. **Steady or ringing?** Leave `decay` off for organ and wind sounds. Set it for anything plucked or struck, and use `string` for a plucked string that sounds more real than partials do. Add `attack` for a soft start and `release` for a soft end, as in wind and bowed sounds. Add `sustain` for a strong start that settles into a quieter note, as in brass and synthesizers.
 2. **Which partials?** Strings and pipes use the normal series. Hollow sounds use `--harmonics odd`. Bells, bars and drums need `ratios`.
 3. **How bright?** Raise `overtones` or lower `rolloff` for brighter, the reverse for softer.
 4. **Fine tune** with `levels` when the formula is not close enough.
@@ -44,7 +44,22 @@ The organ has no `attack` or `release` because its pipes start and stop almost a
     tmbr -p 130.81 -o 40 -r 0.4 --decay 4 -d 4                # harpsichord
     tmbr -p 65.41 -o 30 -i 0.0005 --decay 8 -d 8              # low piano string
 
-Shorten `decay` to about 0.4 for a muted string.
+Shorten `decay` to about 0.4 for a muted string. For a livelier pluck, see [Plucked strings](#plucked-strings).
+
+## Plucked strings
+
+`string` makes a real pluck: a bright start that mellows as it rings. `string-tone` sets how bright it rings, and `decay` how long.
+
+    tmbr -p 196 --string 1 --string-tone 1800 --decay 3 --release 0.2 -d 3                                             # nylon guitar
+    tmbr -p 196 --string 1 --string-tone 6000 --decay 5 --release 0.3 -d 4                                             # steel guitar
+    tmbr -p 261.63,329.63,392,523.25 --string 1 --string-tone 3000 --decay 4 --pitch-spread 0.8 --release 0.5 -d 4     # harp chord
+    tmbr -p 246.94,329.63 --string 1 --string-tone 6000 --unison 2 --detune 4 --decay 3 -v 0.5 -d 3                    # 12-string guitar, top two pairs
+    tmbr -p 55 --string 1 --string-tone 1500 --decay 4 --release 0.1 -d 2                                              # bass guitar
+    tmbr -p 110,164.81,220 --string 1 --decay 6 --drive 8 --cutoff 3500 --release 0.3 --mono -v 0.25 -d 4              # electric guitar, overdriven
+
+- The 12-string guitar has the same notes as the one made of partials in [Thick sounds](#thick-sounds), so you can compare them.
+- `overtones`, `rolloff` and FM don't change a string. For a mix of both, lower `string`, as in `--string 0.4 -o 2`.
+- For a muted string, shorten `decay` to about 0.4.
 
 ## Bells, bars and drums
 

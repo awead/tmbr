@@ -30,6 +30,8 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`pitch-start`](#pitch-start) | | 0 | Where the pitch glides from |
 | [`pitch-time`](#pitch-time) | | 0.1 | How long that glide takes |
 | [`noise`](#noise) | | 0 | How much of the sound is hiss |
+| [`string`](#string) | | 0 | How much of the sound is a plucked string |
+| [`string-tone`](#string-tone) | | 4000 | How bright the string rings |
 | [`drive`](#drive) | | 0 | How far the sound is overdriven |
 | [`low-cut`](#low-cut) | | 0 | Filters out low frequencies |
 | [`cutoff`](#cutoff) | | 0 | Filters out high frequencies |
@@ -65,7 +67,7 @@ To make every note thicker with copies that are slightly out of tune, use [`unis
 
 In stereo they are placed from left to right in the order you give them: see [`pitch-spread`](#pitch-spread).
 
-Each must be at least 20 Hz and below 24000 Hz, or below half your audio device's sample rate if that is lower (22050 Hz on a 44100 Hz device). [`vibrato`](#vibrato), [`pitch-start`](#pitch-start) and [`detune`](#detune) lower that limit. Notes from middle C up:
+Each must be at least 20 Hz and below 24000 Hz, or below half your audio device's sample rate if that is lower (22050 Hz on a 44100 Hz device). With [`string`](#string), each must be below 5000 Hz, or below an eighth of the sample rate if that is lower. [`vibrato`](#vibrato), [`pitch-start`](#pitch-start) and [`detune`](#detune) lower that limit. Notes from middle C up:
 
 | C4 | D4 | E4 | F4 | G4 | A4 | B4 | C5 |
 |---|---|---|---|---|---|---|---|
@@ -103,7 +105,7 @@ The fundamental is not counted, so 8 overtones means harmonics 1 to 9. Partials 
 
 Avoid more than about 1000 overtones in total, counting those of every pitch and of every [`unison`](#unison) copy: 3 pitches with 30 overtones and 7 copies have 630. The sound can stutter if the computer can't keep up, especially with FM or on an audio device with a high sample rate.
 
-Cannot be combined with [`levels`](#levels) or [`ratios`](#ratios), which set the count themselves.
+Cannot be combined with [`levels`](#levels) or [`ratios`](#ratios), which set the count themselves. It doesn't change a [`string`](#string), which has its own overtones.
 
 ## rolloff
 
@@ -197,10 +199,10 @@ How many copies of every pitch play at once, each slightly out of tune with the 
 
 It takes a whole number from 1 to 7, and can be combined with every other setting. [`detune`](#detune) sets how far out of tune the copies are, and [`unison-spread`](#unison-spread) how far apart they are in stereo.
 
-- Each copy has all the overtones and FM of the pitch. [`noise`](#noise) is not copied. [`vibrato`](#vibrato), [`tremolo`](#tremolo), glides, [`drive`](#drive) and the filter act on all copies together.
+- Each copy has all the overtones and FM of the pitch, and its own [`string`](#string). [`noise`](#noise) is not copied. [`vibrato`](#vibrato), [`tremolo`](#tremolo), glides, [`drive`](#drive) and the filter act on all copies together.
 - The copies share the [`volume`](#volume), so that they can never distort, even when they all peak together. They rarely do, so the sound is usually quieter: 2 copies have on average about 71% of the level of one, 3 have 58% and 7 have 38%. Raise `volume` to make up for it or, in a groove, the layer's `level`. With `drive` they lose less.
 - `noise` keeps its level, so it stands out more. Lower it if there is too much hiss.
-- The copies start at different points of their wave, so that a note doesn't start with a burst.
+- The copies start at different points of their wave, so that a note doesn't start with a burst. Copies of a `string` are all plucked at once.
 - Avoid many copies of a sound with many overtones: 7 copies are 7 times the work, and the sound can stutter. See the advice in [`overtones`](#overtones). In a [groove](grooves.md#limits), where the number of sine waves is limited, use 3 copies or lower `overtones`.
 
 ## detune
@@ -234,6 +236,8 @@ Seconds for the fundamental to ring out to silence (-60 dB, a thousandth of its 
 
 Higher partials fade faster: one at *n* times the pitch takes 1/*n* as long. With a decay of 4, harmonic 2 takes 2 seconds and harmonic 4 takes 1, so the sound starts bright and mellows. A partial at ratio 0.5 takes 8.
 
+A [`string`](#string) is different: `decay` fades all its frequencies equally, and [`string-tone`](#string-tone) makes the higher ones fade faster. Set a decay of about 2 to 5 with it, because without one a low note rings on for minutes.
+
 Decay does not change the length of the sound. Set [`duration`](#duration) at least as long to hear the whole ring, or longer if you use ratios below 1.
 
 To let a sound fall to a level and hold there, use [`sustain`](#sustain). With both, the two multiply, so the sound still dies away.
@@ -252,6 +256,7 @@ Any value of 0 or more works, and it can be combined with every other setting. A
 
 - The attack is part of [`duration`](#duration), not added to it. If it is longer, the sound stops before reaching full volume.
 - [`decay`](#decay) starts at the same moment, not after the attack. With both, the sound swells and then dies away, and never quite reaches full volume.
+- A long attack takes away the pluck of a [`string`](#string), which then sounds bowed or blown.
 - After the attack the sound stays at full volume, unless `decay` or [`sustain`](#sustain) makes it fall.
 
 ## sustain
@@ -356,7 +361,7 @@ Swings the pitch up and down, as singers, violinists and flutists do. The value 
 
 Any value from 0 to 1200 works, and it can be combined with every other setting.
 
-- Everything with a pitch moves together: all pitches, their [`unison`](#unison) copies, overtones and FM, equally left and right. [`noise`](#noise) and the filters stay where they are.
+- Everything with a pitch moves together: all pitches, their [`unison`](#unison) copies, overtones, FM and each [`string`](#string), equally left and right. [`noise`](#noise) and the filters stay where they are.
 - It starts on the pitch, going up first, at the beginning of every note. There is no delay before it sets in.
 - Overtones that would go above the upper limit at the top of the swing are left out for the whole sound. The highest [`pitches`](#pitches) you can use are lower for the same reason.
 
@@ -413,7 +418,7 @@ Any value above 0 works. The glide covers equal musical intervals in equal times
 
 ## noise
 
-Adds white noise: a steady hiss without a pitch, with every frequency in it. Drums, breath and wind need it, because sine waves alone can't make them. The value is the share of the [`volume`](#volume) that is noise, and the pitches and their overtones get the rest.
+Adds white noise: a steady hiss without a pitch, with every frequency in it. Drums, breath and wind need it, because sine waves alone can't make them. The value is the share of the [`volume`](#volume) that is noise, and the pitches and their overtones get the rest, after the share of a [`string`](#string) if there is one.
 
 | Value | Character |
 |---|---|
@@ -426,7 +431,7 @@ Adds white noise: a steady hiss without a pitch, with every frequency in it. Dru
     tmbr -p 180 --noise 0.5 --decay 0.35 -d 0.4                        # drum with a rattle
     tmbr --noise 1 --cutoff 600 --resonance 4 -a 1 --release 1 -d 4    # wind
 
-Any value from 0 to 1 works, and it can be combined with every other setting.
+Any value from 0 to 1 works, and it can be combined with every other setting, but `noise` and `string` together must not be above 1.
 
 - White noise is mostly high and harsh. Shape it with [`cutoff`](#cutoff) and [`low-cut`](#low-cut).
 - [`decay`](#decay) fades the noise as fast as the pitch itself. FM doesn't change it, but [`drive`](#drive) does.
@@ -434,6 +439,54 @@ Any value from 0 to 1 works, and it can be combined with every other setting.
 - Every sound gets different noise, so two drum hits are never exactly the same.
 - With a value of 1, `pitches` must still be valid, but it makes no difference.
 - On devices that run at 96000 Hz or more, part of the noise is too high to hear, so it seems quieter.
+
+## string
+
+Adds a plucked string, as on a guitar or a harp. A short burst circles in a loop, once per wave of the pitch, and loses high frequencies on the way, so the sound starts bright and mellows as it rings. This is called Karplus-Strong synthesis. The value is the share of the [`volume`](#volume) that is the string, and the pitches and their overtones get what this and [`noise`](#noise) leave.
+
+| Value | Character |
+|---|---|
+| 0 | No string |
+| 0.2 to 0.5 | A plucked start on top of the note |
+| 1 | Only the string |
+
+    tmbr -p 196 --string 1 --decay 4 -d 4                         # guitar string
+    tmbr -p 196 --string 1 --decay 0.4 -d 0.5                     # muted
+    tmbr -p 220 -o 2 --string 0.4 --decay 4 -d 4                  # soft tone with a plucked start
+    tmbr -p 196 --string 1 --decay 4 -a 0.3 --release 0.3 -d 3    # no pluck, more like a bow
+
+Any value from 0 to 1 works, and it can be combined with every other setting, but `string` and `noise` together must not be above 1.
+
+- Set a [`decay`](#decay) of about 2 to 5 for a natural string. Without one, the overtones still fade, but what is left is almost a pure sine that rings on: for about 150 seconds at 220 Hz.
+- [`string-tone`](#string-tone) sets how bright it rings.
+- There is one string for each pitch and each [`unison`](#unison) copy. Every [`pitches`](#pitches) value must be below 5000 Hz, or below an eighth of the [`sample-rate`](#sample-rate) if that is lower. [`vibrato`](#vibrato), [`pitch-start`](#pitch-start) and [`detune`](#detune) lower that limit further.
+- The string has its own overtones. [`overtones`](#overtones), [`rolloff`](#rolloff), [`levels`](#levels), [`harmonics`](#harmonics), [`ratios`](#ratios), [`inharmonicity`](#inharmonicity), [`overtone-spread`](#overtone-spread) and FM change only the partials it is mixed with, so with a value of 1 they do nothing. To shape the string, use `string-tone`, [`drive`](#drive) and the filters.
+- It stays in tune within a cent, and moves in step with the partials during vibrato and glides.
+- Half of the burst is noise, so every pluck is slightly different.
+- Avoid a long [`attack`](#attack) if you want to hear the pluck: it hides the bright start, and the string swells as if it were bowed or blown.
+- In a [groove](grooves.md#limits), a string is far less work than a note with many overtones.
+
+## string-tone
+
+How bright the [`string`](#string) rings, in Hz. Overtones at this frequency ring out to silence (-60 dB) in half a second, lower ones take longer and higher ones are gone sooner. It does nothing while `string` is 0.
+
+About how many seconds an overtone rings, without [`decay`](#decay):
+
+| String-tone | At 1000 Hz | 2000 Hz | 4000 Hz | 8000 Hz | Character |
+|---|---|---|---|---|---|
+| 1500 | 1.1 | 0.28 | 0.07 | 0.02 | Soft, like nylon or a muted string |
+| 4000 | 8 | 2 | 0.5 | 0.13 | Like a guitar |
+| 10000 | 50 | 12.5 | 3.1 | 0.78 | Metallic |
+
+    tmbr -p 196 --string 1 --string-tone 1500 --decay 4 -d 4      # soft
+    tmbr -p 196 --string 1 --string-tone 10000 --decay 4 -d 4     # metallic
+
+Any value from 100 to 20000 works, and it can be combined with every other setting.
+
+- The time goes with the square: at half the frequency it is 4 times as long, and at twice the frequency a quarter.
+- `decay` ends the overtones sooner. The two add up to about 1 / time = 1 / `decay` + 2 × (frequency / `string-tone`)², in seconds.
+- It is a frequency and not a multiple of the pitch, so high notes have fewer overtones that ring than low ones. It sounds nearly the same at every [`sample-rate`](#sample-rate).
+- Avoid low values for high notes. The pitch itself is damped too, so a note near or above the string-tone dies away in about half a second or less.
 
 ## drive
 
@@ -455,7 +508,7 @@ The percentages are what a sine at full level gets, compared with its fundamenta
 
 Any value from 0 to 20 works, and it can be combined with every other setting. The curve is *x* / √(1 + *x*²), where *x* is the sound times this setting.
 
-- It acts on the whole sound: all pitches, overtones, [`unison`](#unison) copies, FM and [`noise`](#noise) together. [`low-cut`](#low-cut) and [`cutoff`](#cutoff) come after it, so use them to tame it.
+- It acts on the whole sound: all pitches, overtones, [`unison`](#unison) copies, FM, [`noise`](#noise) and [`string`](#string) together. [`low-cut`](#low-cut) and [`cutoff`](#cutoff) come after it, so use them to tame it.
 - [`attack`](#attack), [`sustain`](#sustain), [`release`](#release) and [`tremolo`](#tremolo) also come after it, so they change the loudness but not the grit.
 - [`decay`](#decay) comes before it: a ringing sound is grittiest at the start and cleans up as it fades. It also seems to ring longer, because drive lifts the quiet parts. If the end sounds cut off, add a `release`.
 - `volume` doesn't change the character, only the loudness. The peak never goes above it, but the average level rises, so a driven sound is louder. The richer the sound, the more it rises: with 12 overtones, it is about twice as high at 3 and 3 times at 10. Lower `volume` to make up for it.
@@ -485,7 +538,7 @@ The value is in Hz: 0, or from 20 to below the same upper limit as [`pitches`](#
 
 ## cutoff
 
-Subtractive synthesis starts with a rich sound and takes frequencies away. This puts the whole sound, with all its pitches, overtones, FM and [`drive`](#drive), through a low-pass filter, which keeps what is below the cutoff and increasingly removes what is above it. 0 means no filter. To remove what is below the cutoff as well, set [`cutoff-type`](#cutoff-type).
+Subtractive synthesis starts with a rich sound and takes frequencies away. This puts the whole sound, with all its pitches, overtones, FM, [`string`](#string) and [`drive`](#drive), through a low-pass filter, which keeps what is below the cutoff and increasingly removes what is above it. 0 means no filter. To remove what is below the cutoff as well, set [`cutoff-type`](#cutoff-type).
 
     tmbr -p 110 -o 60 --cutoff 2000                 # slightly softened
     tmbr -p 110 -o 60 --cutoff 400                  # dark and muffled
@@ -499,7 +552,7 @@ How much is left at each frequency, with the default `cutoff-type` and [`resonan
 
 The value is in Hz: 0, or from 20 to below the same upper limit as [`pitches`](#pitches). It can be combined with every other setting.
 
-- The filter can only remove what is there, so give it plenty of overtones, FM, `drive` or [`noise`](#noise). With few overtones it does little.
+- The filter can only remove what is there, so give it plenty of overtones, FM, `drive`, [`noise`](#noise) or a bright `string`. With few overtones it does little.
 - It stays at the same frequency whatever the pitch, so high notes lose more overtones than low ones.
 - It also stays the same for the whole sound unless you set [`cutoff-end`](#cutoff-end) or [`cutoff-wobble`](#cutoff-wobble).
 - Avoid cutoffs far below the pitch: the filter then removes nearly everything, and the sound is very quiet.
@@ -659,7 +712,7 @@ How far overtones are moved left and right of their pitch, which makes even a si
 
 Any value from 0 to 1 works, and it can be combined with every other setting. It does nothing with [`mono`](#mono).
 
-- It needs overtones to move. With `-o 0` a single note sounds the same left and right, even with FM, because the frequencies FM adds stay with the partial they come from. To make such a note wide, use [`unison`](#unison) with `unison-spread`.
+- It needs overtones to move, and a [`string`](#string) stays in the place of its pitch. With `-o 0` a single note sounds the same left and right, even with FM, because the frequencies FM adds stay with the partial they come from. To make such a note wide, use [`unison`](#unison) with `unison-spread`.
 - Avoid high values with only one or two overtones: there is nothing to balance the first one, so the sound leans to one side.
 - It adds to [`pitch-spread`](#pitch-spread), but nothing moves further than fully left or right.
 - All [`unison`](#unison) copies of an overtone move to the same side.

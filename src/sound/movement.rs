@@ -76,12 +76,22 @@ impl Movement {
 
     /// Returns whether it changes the sound at all.
     pub fn is_active(&self) -> bool {
-        self.vibrato != 0.0 || self.tremolo != 0.0 || self.start != 0.0
+        self.moves_pitch() || self.tremolo != 0.0
+    }
+
+    /// Returns whether it moves the pitch.
+    pub fn moves_pitch(&self) -> bool {
+        self.vibrato != 0.0 || self.start != 0.0
     }
 
     /// Returns a multiple of the pitch that [`Self::pitch`] never goes above, at least 1.
     pub fn highest(&self) -> f64 {
         (self.vibrato + self.start.max(0.0)).exp2()
+    }
+
+    /// Returns a multiple of the pitch that [`Self::pitch`] never goes below, at most 1.
+    pub fn lowest(&self) -> f64 {
+        (self.start.min(0.0) - self.vibrato).exp2()
     }
 
     /// Returns where the pitch is at `secs`, as a multiple of what it was set to.

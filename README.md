@@ -11,6 +11,7 @@ Plays one or more pitches, each with its harmonic overtone series, in stereo or 
     tmbr -p 110 -o 20 --inharmonicity 0.0005           # stretched like a piano string
     tmbr -p 440 --ratios 0.5,1,1.2,1.5,2,3,4           # bell-like
     tmbr -p 220 -o 12 --decay 3 -d 3                   # rings out like a plucked string
+    tmbr -p 196 --string 1 --decay 4 -d 4              # a plucked string, like a guitar
     tmbr -p 220 -o 20 --attack 0.5 --release 0.5 -d 3  # like a bowed string
     tmbr -p 220 -o 20 --sustain 0.3 -d 2               # strong start, then holds quieter
     tmbr -p 220 -o 0 --fm-ratio 1.4 --fm-depth 4 --fm-decay 6 --decay 6 -d 6  # FM bell

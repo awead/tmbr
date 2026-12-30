@@ -111,6 +111,7 @@ Patterns of different lengths drift against each other, which suits ambient musi
 | `warm-pad` | Hollow, slow swell and fade, spread wide |
 | `round-bass` | Soft bass |
 | `glass` | Small, clear bell |
+| `pluck` | Plucked string, between a guitar and a harp |
 | `kick` | Bass drum, for `pitch = 55` |
 | `snare` | Snare drum, for `pitch = 180` |
 | `hi-hat` | Closed hi-hat, for any `pitch`, as it has none |
@@ -120,6 +121,13 @@ A note's `release` comes after its length in the pattern, so chords can overlap.
 `attack` is part of the note's length. `warm-pad` takes 2 seconds to swell, so give it notes of at least that long. With `sustain`, the fall to that level goes on through the release too. A note gets there if its length and `release` together are longer than the `attack` and `sustain-time`, so with a short release, short notes stay louder than long ones. A sound with `decay` still stops at the end of its note, so add `release` to let short notes ring. Without `cutoff-time`, a filter glide to `cutoff-end` lasts through the release too, so set it if the filter moves too slowly.
 
 With [`drive`](settings.md#drive), notes of a layer that start together and last equally long are driven together, as one sound. Fifths and octaves such as `[1,5,8]` sound strong, but thirds get rough. For a cleaner chord, use less drive or put its notes in separate layers. Other notes, and other layers, are each driven separately. Drive also makes a layer louder, so lower its `level`. Don't double a driven layer with a clean one on the same notes: drive delays the sound by half a millisecond, so around 1000 Hz the two cancel out. Use less drive instead.
+
+`pluck` suits arpeggios. Each note stops soon after its place in the pattern, so raise `release` to let the strings ring into each other:
+
+    [layers.harp]
+    sound = "pluck"
+    pattern = "1 5 8 10 12 10 8 5"
+    settings = { release = 1.5 }
 
 ### Percussion
 
@@ -151,4 +159,4 @@ In a session, a layer keeps its sound as it was when you set it. After changing 
 
 ## Limits
 
-About 1000 sine waves can sound at once on a device at 48000 Hz, 500 at 96000 Hz and 250 at 192000 Hz. Every pitch and every overtone is one, FM triples that, each `unison` copy counts in full, so 7 copies are 7 times as many, each note's noise counts as one more, its `cutoff` and `low-cut` as three each, a `cutoff-wobble` as two more, `drive` as 32 for each note at 48000 Hz, 16 at 96000 and 8 at 192000, `vibrato`, `tremolo` and `pitch-start` together as three, and notes that are still fading count too. A groove that could go above the limit is refused before it plays, and so is a change in a session. For a thick sound that fits, use 3 copies or lower `settings.overtones`.
+About 1000 sine waves can sound at once on a device at 48000 Hz, 500 at 96000 Hz and 250 at 192000 Hz. Every pitch and every overtone is one, FM triples that, each `unison` copy counts in full, so 7 copies are 7 times as many, each note's noise counts as one more, a [`string`](settings.md#string) as three for each pitch and copy, or five with `vibrato` or `pitch-start`, each note's `cutoff` and `low-cut` as three each, a `cutoff-wobble` as two more, `drive` as 32 for each note at 48000 Hz, 16 at 96000 and 8 at 192000, `vibrato`, `tremolo` and `pitch-start` together as three, and notes that are still fading count too. A groove that could go above the limit is refused before it plays, and so is a change in a session. For a thick sound that fits, use 3 copies or lower `settings.overtones`. With `string = 1` there are no overtones to count, so plucked notes are light.
