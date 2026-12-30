@@ -13,8 +13,8 @@ pub struct Noise {
     level: f64,
     /// Exponential decay rate per second.
     decay_rate: f64,
-    /// Where the random numbers are.
-    state: u64,
+    /// Where the random numbers are. Tests set it to get the same noise again.
+    pub state: u64,
 }
 
 impl Noise {

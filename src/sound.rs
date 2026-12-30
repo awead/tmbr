@@ -2,12 +2,14 @@
 
 mod additive;
 mod fm;
+mod movement;
 mod noise;
 mod stereo;
 mod subtractive;
 
 use additive::{Harmonics, Partial, Series};
 use fm::{Fm, Modulator};
+use movement::Movement;
 use noise::Noise;
 use rodio::{ChannelCount, SampleRate, Source};
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,8 @@ pub const MIN_HZ: f64 = 20.0;
 const MAX_HZ: f64 = 24_000.0;
 /// How many sine waves a filter is as much work as, rounded up from measurements on one Mac.
 const FILTER_SINES: usize = 3;
+/// How many sine waves movement is as much work as, whatever moves, measured in the same way.
+const MOVEMENT_SINES: usize = 3;
 /// Fade at each end, so the tone doesn't start or stop with a click.
 const FADE_SECS: f64 = 0.01;
 /// The sounds that come with the program, by name.
@@ -110,6 +114,32 @@ pub struct Options {
     /// [default: 0]
     #[arg(long)]
     pub fm_decay: Option<f64>,
+
+    /// How far the pitch swings up and down, in cents, hundredths of a semitone: 20 = like a singer,
+    /// 100 = wobbly. 0 = steady [default: 0]
+    #[arg(long)]
+    pub vibrato: Option<f64>,
+
+    /// Swings of the vibrato per second. Needs vibrato [default: 5]
+    #[arg(long)]
+    pub vibrato_rate: Option<f64>,
+
+    /// How far the loudness swings down and back: 0 = steady, 1 = to silence [default: 0]
+    #[arg(long)]
+    pub tremolo: Option<f64>,
+
+    /// Swings of the tremolo per second. Needs tremolo [default: 5]
+    #[arg(long)]
+    pub tremolo_rate: Option<f64>,
+
+    /// Start this many semitones above the pitch, or below it if negative, and glide to it. 0 = no
+    /// glide [default: 0]
+    #[arg(long, allow_negative_numbers = true)]
+    pub pitch_start: Option<f64>,
+
+    /// Seconds the pitch takes to glide from pitch-start. Needs pitch-start [default: 0.1]
+    #[arg(long)]
+    pub pitch_time: Option<f64>,
 
     /// How much of the volume is noise, a hiss without a pitch, for drums and breath: 0 = none,
     /// 1 = only noise. It fades with decay [default: 0]
@@ -219,6 +249,12 @@ impl Options {
             fm_ratio: self.fm_ratio.or(file.fm_ratio),
             fm_depth: self.fm_depth.or(file.fm_depth),
             fm_decay: self.fm_decay.or(file.fm_decay),
+            vibrato: self.vibrato.or(file.vibrato),
+            vibrato_rate: self.vibrato_rate.or(file.vibrato_rate),
+            tremolo: self.tremolo.or(file.tremolo),
+            tremolo_rate: self.tremolo_rate.or(file.tremolo_rate),
+            pitch_start: self.pitch_start.or(file.pitch_start),
+            pitch_time: self.pitch_time.or(file.pitch_time),
             noise: self.noise.or(file.noise),
             low_cut: self.low_cut.or(file.low_cut),
             cutoff: self.cutoff.or(file.cutoff),
@@ -250,6 +286,11 @@ pub struct Tone {
     modulators: Vec<Modulator>,
     /// The left and right gain of each partial, in the same order.
     gains: Vec<[f64; 2]>,
+    /// How the pitch and the loudness move.
+    movement: Movement,
+    /// Seconds that the pitch is ahead of the time, which grow while it is raised. A pitch that
+    /// doesn't move keeps this at exactly 0.
+    ahead: f64,
     /// The noise that is added to the partials, if any.
     noise: Option<Noise>,
     /// The filters that the sum goes through, one after the other.
@@ -276,7 +317,7 @@ impl Tone {
     ///
     /// `rate` should be the device's own, because rodio's rate conversion distorts high partials.
     ///
-    /// Partials at or above [`max_hz`] are dropped. Amplitudes are then scaled to add up to the
+    /// Partials that ever reach [`max_hz`] as the pitch moves are dropped. Amplitudes are then scaled to add up to the
     /// volume in the louder channel, less the share of the noise, so the mix can never clip. FM only shifts phases, so it doesn't
     /// change that, and the filter keeps to the volume itself.
     ///
@@ -287,6 +328,7 @@ impl Tone {
     pub fn new(options: Options, rate: SampleRate) -> Result<Self, String> {
         let series = Series::new(&options)?;
         let fm = Fm::new(&options)?;
+        let movement = Movement::new(&options)?;
         let mut stereo = Stereo::new(&options)?;
         let volume = options.volume.unwrap_or(0.3);
         let duration = options.duration.unwrap_or(2.0);
@@ -298,10 +340,15 @@ impl Tone {
         let attack = options.attack.unwrap_or(0.0);
         let release = options.release.unwrap_or(0.0);
 
-        let max_hz = max_hz(rate);
+        let max_hz = max_hz(rate) / movement.highest();
+        let reason = if movement.highest() > 1.0 {
+            ", because vibrato or pitch-start raises them"
+        } else {
+            ""
+        };
         if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= MIN_HZ && hz < max_hz) {
             return Err(format!(
-                "pitches must be one or more values from {MIN_HZ} to below {max_hz} Hz"
+                "pitches must be one or more values from {MIN_HZ} to below {max_hz:.0} Hz{reason}"
             ));
         }
         if !(0.0..=1.0).contains(&volume) {
@@ -340,7 +387,7 @@ impl Tone {
         let total = f64::max(left, right);
         if tonal > 0.0 && !(total.is_finite() && total > 0.0) {
             return Err(format!(
-                "nothing to play: at least one partial below {max_hz} Hz needs a level above 0"
+                "nothing to play: at least one partial below {max_hz:.0} Hz needs a level above 0{reason}"
             ));
         }
         for (_, amplitude, _) in &mut partials {
@@ -351,6 +398,8 @@ impl Tone {
             partials,
             modulators,
             gains: sides,
+            movement,
+            ahead: 0.0,
             noise,
             filters: low_cut.into_iter().chain(cutoff).collect(),
             right: None,
@@ -363,11 +412,17 @@ impl Tone {
     }
 
     /// Returns how many sine waves have to be computed for each sample, which is most of the work.
-    /// Noise is about as much as one, and each filter as [`FILTER_SINES`].
+    /// Noise is about as much as one, each filter as [`FILTER_SINES`], and movement as
+    /// [`MOVEMENT_SINES`].
     pub fn sines(&self) -> usize {
         let modulated = self.modulators.iter().filter(|m| m.is_active()).count();
         let noise = usize::from(self.noise.is_some());
-        self.partials.len() + modulated + noise + FILTER_SINES * self.filters.len()
+        let movement = if self.movement.is_active() {
+            MOVEMENT_SINES
+        } else {
+            0
+        };
+        self.partials.len() + modulated + noise + movement + FILTER_SINES * self.filters.len()
     }
 
     /// Returns the volume at the current position, from 0 to 1, as set by attack and release.
@@ -401,13 +456,18 @@ impl Iterator for Tone {
             return None;
         }
         let secs = self.position as f64 / f64::from(self.rate.get());
-        let envelope = self.envelope();
+        let clock = secs + self.ahead;
+        let mut envelope = self.envelope();
+        if self.movement.is_active() {
+            envelope *= self.movement.loudness(secs);
+            self.ahead += (self.movement.pitch(secs) - 1.0) / f64::from(self.rate.get());
+        }
         self.position += 1;
 
         let mut wave = [0.0; 2];
         let partials = self.partials.iter().zip(&self.modulators).zip(&self.gains);
         for ((&(hz, amplitude, decay_rate), modulator), gains) in partials {
-            let phase = TAU * hz * secs + modulator.phase(secs);
+            let phase = TAU * hz * clock + modulator.phase(secs, clock);
             let sample = amplitude * (-decay_rate * secs).exp() * phase.sin();
             wave[0] += sample * gains[0];
             wave[1] += sample * gains[1];
@@ -492,6 +552,33 @@ mod tests {
             args.options.merge(toml::from_str(file).unwrap())?,
             rate(RATE),
         )
+    }
+
+    /// The built-in sounds never change, whatever is added. Each is summed up in one number, in which
+    /// every sample has another weight than its neighbors. If this fails, fix the code and not the
+    /// numbers.
+    #[test]
+    fn built_in_sounds_never_change() {
+        let sums = BUILT_IN.map(|(name, _)| {
+            let options = Options {
+                pitches: Some(vec![220.0, 330.0]),
+                duration: Some(1.0),
+                volume: Some(1.0),
+                ..Options::built_in(name).unwrap()
+            };
+            let mut tone = Tone::new(options, rate(RATE)).unwrap();
+            if let Some(noise) = &mut tone.noise {
+                noise.state = 1;
+            }
+            let weighted = tone
+                .zip(0..)
+                .map(|(s, i)| f64::from(s) * f64::from(i % 101));
+            (name, weighted.sum::<f64>())
+        });
+        let expected = [1281.7937, -87.0577, 655.8956, 52.5246, 577.7296, 0.5552];
+        for ((name, sum), expected) in sums.into_iter().zip(expected) {
+            assert!((sum - expected).abs() < 0.001, "{name}: {sum}");
+        }
     }
 
     /// Harmonics are whole multiples of the pitch, and harmonic n has 1/n of its amplitude.
@@ -708,7 +795,7 @@ mod tests {
         let tone = tone("-p 100 -o 2 --fm-ratio 2 --fm-depth 1", "").unwrap();
         assert_eq!(tone.modulators.len(), 3);
         for modulator in &tone.modulators {
-            assert!((modulator.phase(0.00125) - 1.0).abs() < 1e-9);
+            assert!((modulator.phase(0.00125, 0.00125) - 1.0).abs() < 1e-9);
         }
     }
 
@@ -717,7 +804,7 @@ mod tests {
     #[test]
     fn fm_decay_fades_the_depth_only() {
         let make = || tone("-p 1000 -o 0 -v 1 -d 2.1 --fm-depth 4", "fm-decay = 1").unwrap();
-        let phase = make().modulators[0].phase(0.50025);
+        let phase = make().modulators[0].phase(0.50025, 0.50025);
         assert!((phase - 4.0 * 0.0316).abs() < 0.001);
 
         let samples = left(make());
@@ -735,6 +822,83 @@ mod tests {
         assert!(level(&samples, 10_000.0) > 0.3);
         assert!(level(&samples, 23_000.0) < 0.001);
         assert!(level(&samples, 18_000.0) < 0.001);
+    }
+
+    /// Returns how often the samples between two moments go up through 0, per second. That is the
+    /// frequency of a sine wave.
+    fn frequency(samples: &[f64], from: f64, to: f64) -> f64 {
+        let index = |secs: f64| (secs * f64::from(RATE)) as usize;
+        let pairs = samples[index(from)..index(to)].windows(2);
+        pairs.filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0).count() as f64 / (to - from)
+    }
+
+    /// At one swing in 2 seconds, vibrato of an octave is near the octave above after half a second
+    /// and near the one below a second later. Whole swings leave the ends where they were.
+    #[test]
+    fn vibrato_swings_around_the_pitch() {
+        let make = |cli| left(tone(&format!("-p 1000 -o 0 -d 2.1 {cli}"), "").unwrap());
+        let samples = make("--vibrato 1200 --vibrato-rate 0.5");
+        assert!((frequency(&samples, 0.45, 0.55) - 1990.0).abs() < 20.0);
+        assert!((frequency(&samples, 1.45, 1.55) - 502.0).abs() < 20.0);
+        assert!((frequency(&make("--vibrato 0"), 0.45, 0.55) - 1000.0).abs() < 20.0);
+    }
+
+    /// Half way through a glide from two octaves above, the pitch is one octave above. Then it stays.
+    /// The command line overrides the file.
+    #[test]
+    fn pitch_glides_and_then_holds() {
+        for (start, half_way) in [(24, 2000.0), (-24, 500.0)] {
+            let cli = format!("-p 1000 -o 0 -d 2 --pitch-start {start}");
+            let file = "pitch-time = 1\npitch-start = 3";
+            let samples = left(tone(&cli, file).unwrap());
+            assert!((frequency(&samples, 0.45, 0.55) - half_way).abs() < 25.0);
+            assert!((frequency(&samples, 1.0, 1.9) - 1000.0).abs() < 2.0);
+        }
+    }
+
+    /// The overtones and the FM move with the pitch. Two octaves up, the sound has the samples of
+    /// one that was set there, apart from the last bits.
+    #[test]
+    fn all_pitches_move_together() {
+        let sound = "-o 3 --fm-ratio 1.4 --fm-depth 1 -d 0.2";
+        let moved = tone(
+            &format!("-p 300 --pitch-start 24 --pitch-time 1e12 {sound}"),
+            "",
+        );
+        let high = tone(&format!("-p 1200 {sound}"), "");
+        for (moved, high) in moved.unwrap().zip(high.unwrap()) {
+            assert!((moved - high).abs() < 1e-4);
+        }
+    }
+
+    /// Movement counts as work only when it is used, and the same whatever moves.
+    #[test]
+    fn movement_counts_as_work() {
+        let sines = |cli| tone(cli, "").unwrap().sines();
+        assert_eq!(sines("-o 0"), 1);
+        assert_eq!(sines("-o 0 --vibrato 20"), 4);
+        assert_eq!(sines("-o 0 --vibrato 20 --tremolo 1 --pitch-start 1"), 4);
+    }
+
+    /// Overtones that would go above the limit on the way are left out, so nothing aliases.
+    #[test]
+    fn movement_stays_below_the_limit() {
+        let count = |cli| tone(cli, "").unwrap().partials.len();
+        assert_eq!(count("-p 3000 -o 8 --pitch-start 24"), 1);
+        assert_eq!(count("-p 3000 -o 8 --pitch-start -24"), 7);
+        assert_eq!(count("-p 3000 -o 8 --vibrato 1200"), 3);
+    }
+
+    /// Tremolo starts at the volume, and half a swing later has taken its share away.
+    #[test]
+    fn tremolo_swings_below_the_volume() {
+        let cli = "-p 1000 -o 0 -v 0.8 -d 2 --tremolo 0.75 --tremolo-rate 1";
+        let samples = left(tone(cli, "").unwrap());
+        assert!(samples.iter().all(|s| s.abs() <= 0.8));
+        for (secs, expected) in [(0.99, 0.8), (0.24, 0.5), (0.49, 0.2)] {
+            let peak = peak(&samples, secs);
+            assert!((peak - expected).abs() < 0.03, "{secs}: {peak}");
+        }
     }
 
     /// Returns one second of a sound, starting after 1 second so that the filter has settled.
@@ -971,6 +1135,21 @@ mod tests {
             "--fm-depth=-1",
             "--fm-decay inf",
             "--fm-decay=-1",
+            "--vibrato=-1",
+            "--vibrato 1201",
+            "--vibrato NaN",
+            "--vibrato-rate 0",
+            "--vibrato-rate 21",
+            "--tremolo 1.1",
+            "--tremolo NaN",
+            "--tremolo-rate 0",
+            "--tremolo-rate inf",
+            "--pitch-start 49",
+            "--pitch-start -49",
+            "--pitch-start NaN",
+            "--pitch-time 0",
+            "--pitch-time inf",
+            "-p 20000 --pitch-start 12",
             "--noise 1.1",
             "--noise NaN",
             "--low-cut 19",

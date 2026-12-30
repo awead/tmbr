@@ -51,7 +51,8 @@ The web pages behind the facts and formulas in `tmbr`, and where each is used. E
 ## Without a source
 
 - **Recipes and built-in sounds:** apart from the ratios above, their settings are guesses at what sounds right, not measurements of instruments.
-- **Defaults and limits:** choices made for `tmbr`, such as the stereo spread of 0.5. The limit of 1000 sine waves, and counting a filter as three, come from measuring one Mac.
+- **Defaults and limits:** choices made for `tmbr`, such as the stereo spread of 0.5. The limit of 1000 sine waves, counting a filter as three, and vibrato, tremolo and a pitch glide together as three, come from measuring one Mac.
 - **The session's window:** the `stty` options and the codes that clear the terminal are from general knowledge, and were tried on macOS.
 - **MIDI:** a note with a velocity of 0 counts as released is general knowledge. That macOS needs a run loop to find pedals plugged in later was measured.
+- **Vibrato and tremolo:** which depths and rates sound natural is from general knowledge.
 - **Common conventions**, not looked up: hearing starts at about 20 Hz, and a sound has died away at -60 dB.

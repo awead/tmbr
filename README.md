@@ -13,6 +13,8 @@ Plays one or more pitches, each with its harmonic overtone series, in stereo or 
     tmbr -p 220 -o 12 --decay 3 -d 3                   # rings out like a plucked string
     tmbr -p 220 -o 20 --attack 0.5 --release 0.5 -d 3  # like a bowed string
     tmbr -p 220 -o 0 --fm-ratio 1.4 --fm-depth 4 --fm-decay 6 --decay 6 -d 6  # FM bell
+    tmbr -p 440 -o 12 --attack 0.2 --vibrato 25 -d 3   # like a violin with vibrato
+    tmbr -p 50 -o 0 --pitch-start 30 --decay 0.4       # drum whose pitch drops
     tmbr -p 110 -o 60 --cutoff 800 --resonance 5       # filtered, like a classic synthesizer
     tmbr -p 55 -o 100 --cutoff 3000 --cutoff-end 150 --resonance 4 -d 1  # synth "wow"
     tmbr --noise 1 --low-cut 7000 --decay 0.15 -d 0.2  # hi-hat from noise

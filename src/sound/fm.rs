@@ -84,13 +84,16 @@ impl Modulator {
         self.depth != 0.0
     }
 
-    /// Returns how far to shift the partial's phase at this moment, in radians.
+    /// Returns how far to shift the partial's phase at `secs`, in radians.
+    ///
+    /// `clock` is the time that the pitch goes by, which runs faster while the pitch is raised, so
+    /// that the modulator keeps its distance from the pitch. The depth fades in real time.
     ///
     /// Without FM this skips the sine, so plain additive sounds cost no more to play.
-    pub fn phase(&self, secs: f64) -> f64 {
+    pub fn phase(&self, secs: f64, clock: f64) -> f64 {
         if !self.is_active() {
             return 0.0;
         }
-        self.depth * (-self.decay_rate * secs).exp() * (TAU * self.hz * secs).sin()
+        self.depth * (-self.decay_rate * secs).exp() * (TAU * self.hz * clock).sin()
     }
 }
