@@ -6,7 +6,11 @@ rust-version = "1.88"
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
+midir = "0.11.2"
 rodio = { version = "0.23.0", default-features = false, features = ["playback"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 toml = "1.2.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10.1"

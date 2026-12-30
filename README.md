@@ -25,7 +25,7 @@ To play over a looping chord progression, use a [groove](docs/grooves.md): a fil
 
     tmbr groove grooves/night-drive.toml               # pad, bass and arpeggio, until Ctrl-C
 
-To let an LLM play while you direct it, start a [live session](docs/playing.md) in a terminal window of its own, and tell the LLM to run `tmbr guide`. Every change lands on the bar, and the keyboard always has stop, undo and volume. Grooves you like can be kept and loaded again.
+To let an LLM play while you direct it, start a [live session](docs/playing.md) in a terminal window of its own, and tell the LLM to run `tmbr guide`. Every change lands on the bar, and the keyboard always has stop, undo and volume. A MIDI pedal can do the same. Grooves you like can be kept and loaded again.
 
     tmbr session                                       # space stops, u undoes, + and - set the volume
     tmbr edit 'key = "E minor"' --in 4                 # from anywhere else

@@ -8,6 +8,7 @@ use crate::{
     command::{Reply, Request, Status, Volume, in_one_line},
     engine::{Controls, Player},
     library::Library,
+    midi::{self, Heard},
     window,
 };
 use std::{
@@ -21,7 +22,7 @@ use std::{
     path::Path,
     sync::{
         Arc,
-        mpsc::{Sender, channel},
+        mpsc::{Receiver, Sender, channel},
     },
     thread::spawn,
 };
@@ -36,6 +37,11 @@ const VOLUME_STEP: f64 = 0.1;
 const MAX_UNDO: usize = 100;
 /// How often to try an undo again if the next bar comes too soon.
 const UNDO_TRIES: usize = 10;
+
+/// Returns a volume with two decimals.
+fn rounded(volume: f64) -> f64 {
+    (volume * 100.0).round() / 100.0
+}
 
 /// The music at one moment.
 #[derive(Clone)]
@@ -439,9 +445,10 @@ impl Session {
         let pending = pending.filter_map(|g| Some((g.bar + 1, g.change.as_ref()?.lines())));
         Status {
             bar: playing.then(|| controls.bar() + 1),
-            volume: controls.volume(),
+            volume: rounded(controls.volume()),
             pending: pending.collect(),
             notices: self.notices.clone(),
+            midi: None,
             groove: self.music.groove.to_string(),
         }
     }
@@ -455,7 +462,11 @@ impl Session {
                 let _ = answer.send(self.handle(request).unwrap_or_else(Reply::Error));
             }
         });
-        Remote { requests, controls }
+        Remote {
+            requests,
+            controls,
+            heard: Heard::default(),
+        }
     }
 }
 
@@ -466,34 +477,52 @@ pub struct Remote {
     requests: Sender<(Request, Sender<Reply>)>,
     /// What acts at once.
     controls: Arc<Controls>,
+    /// What the pedals have sent.
+    heard: Heard,
 }
 
 impl Remote {
     /// Makes a request and returns the answer.
+    pub fn ask(&self, request: Request) -> Reply {
+        let lost = |_| Reply::Error("the session has failed; restart it".into());
+        let mut reply = self.press(request).recv().unwrap_or_else(lost);
+        if let Reply::Status(status) = &mut reply {
+            status.midi = self.heard.lock().expect("nothing panics with it").clone();
+        }
+        reply
+    }
+
+    /// Makes a request and returns the way to get the answer. Keys and pedals don't wait for it, or
+    /// a slow edit could hold up the next press.
     ///
     /// Stop is heard before its turn comes, and the volume needs none.
-    pub fn ask(&self, request: Request) -> Reply {
-        match request {
-            Request::Stop => self.controls.silence(),
-            Request::Volume(volume) => return self.change_volume(volume),
-            _ => {}
-        }
+    fn press(&self, request: Request) -> Receiver<Reply> {
         let (answer, reply) = channel();
-        let _ = self.requests.send((request, answer));
-        let lost = |_| Reply::Error("the session has failed; restart it".into());
-        reply.recv().unwrap_or_else(lost)
+        match request {
+            Request::Volume(volume) => drop(answer.send(self.change_volume(volume))),
+            request => {
+                if request == Request::Stop {
+                    self.controls.silence();
+                }
+                let _ = self.requests.send((request, answer));
+            }
+        }
+        reply
     }
 
     /// Changes the volume.
     fn change_volume(&self, volume: Volume) -> Reply {
-        let round = |volume: f64| (volume * 100.0).round() / 100.0;
         let new = match volume {
             Volume::To(volume) if !(0.0..=1.0).contains(&volume) => {
                 return Reply::Error("volume must be between 0.0 and 1.0".into());
             }
             Volume::To(volume) => self.controls.change_volume(|_| volume),
-            Volume::Up => self.controls.change_volume(|old| round(old + VOLUME_STEP)),
-            Volume::Down => self.controls.change_volume(|old| round(old - VOLUME_STEP)),
+            Volume::Up => self
+                .controls
+                .change_volume(|old| rounded(old + VOLUME_STEP)),
+            Volume::Down => self
+                .controls
+                .change_volume(|old| rounded(old - VOLUME_STEP)),
         };
         Reply::Ok(format!("volume {new}"))
     }
@@ -543,12 +572,26 @@ pub fn open_socket(path: &Path) -> Result<UnixListener, String> {
 }
 
 /// Runs a session until the user ends it in the window, then stops the music.
-pub fn run(player: Player, library: Library, listener: UnixListener) {
-    let remote = Session::new(player, library).start();
+///
+/// `directory` has the user's files. MIDI is optional: if the system has none, only the status says
+/// so.
+pub fn run(player: Player, directory: &Path, listener: UnixListener) {
+    let remote = Session::new(player, Library::new(directory.into())).start();
     let clients = remote.clone();
     spawn(move || clients.listen(&listener));
-    let keys = remote.clone();
-    window::run(move |request| keys.ask(request));
+    let (pedals, file) = (remote.clone(), directory.join("midi.toml"));
+    spawn(move || {
+        let heard = pedals.heard.clone();
+        let press = move |request| drop(pedals.press(request));
+        if let Err(e) = midi::listen(&file, press, &heard) {
+            *heard.lock().expect("nothing panics with it") = Some(format!("not available: {e}"));
+        }
+    });
+    let (shown, keys) = (remote.clone(), remote.clone());
+    window::run(
+        move || shown.ask(Request::Status),
+        |request| drop(keys.press(request)),
+    );
     remote.ask(Request::Stop);
 }
 
@@ -887,6 +930,39 @@ mod tests {
         let status = session.status();
         assert!(status.pending.is_empty() && status.bar.is_none());
         assert!(status.groove.contains("tempo = 90") && status.groove.contains("0.5"));
+    }
+
+    /// A press doesn't wait for the answer, so stop is heard although the session is still busy with
+    /// an undo.
+    #[test]
+    fn presses_do_not_wait() {
+        let mut session = session();
+        session.handle(Request::Play).unwrap();
+        let controls = session.player.controls();
+        let (requests, queue) = channel();
+        let remote = Remote {
+            requests,
+            controls: controls.clone(),
+            heard: Heard::default(),
+        };
+        let (done, pressed) = channel();
+        spawn(move || {
+            drop(remote.press(Request::Undo));
+            drop(remote.press(Request::Stop));
+            done.send(()).unwrap();
+        });
+        assert!(pressed.recv_timeout(Duration::from_secs(5)).is_ok());
+        assert!(controls.is_silent());
+        assert_eq!(queue.iter().count(), 2);
+    }
+
+    /// The status shows a volume between the steps with two decimals.
+    #[test]
+    fn status_rounds_the_volume() {
+        let session = session();
+        let controls = session.player.controls();
+        controls.change_volume(|_| 64.0 / 127.0);
+        assert_eq!(session.status().volume, 0.5);
     }
 
     /// The groove in the status can be played as a file, also with something planned.

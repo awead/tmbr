@@ -104,6 +104,8 @@ pub struct Status {
     /// What else to know about the last change: what was undone, which plans it made impossible, or
     /// that the music couldn't be saved.
     pub notices: Vec<String>,
+    /// The last message from a pedal, and why it did nothing if so.
+    pub midi: Option<String>,
     /// The content of a groove file.
     pub groove: String,
 }
@@ -127,6 +129,9 @@ impl fmt::Display for Status {
         }
         for notice in &self.notices {
             writeln!(f, "# {}", notice.replace('\n', " "))?;
+        }
+        if let Some(midi) = &self.midi {
+            writeln!(f, "# MIDI: {}", midi.replace('\n', " "))?;
         }
         Ok(())
     }

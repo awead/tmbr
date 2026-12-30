@@ -160,7 +160,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `window`, `midi`, `session`
 - **Prevents:** a control that needs hardware the user hasn't plugged in
-- **Rule:** `stop`, `undo` and volume up and down each have a key in the session's window and a `tmbr` command, and the window shows the keys. MIDI is optional: a session starts and runs the same without a device. No control exists only on MIDI.
+- **Rule:** `stop`, `undo` and volume up and down each have a key in the session's window and a `tmbr` command, and the window shows the keys. MIDI is optional: a session starts and runs the same without a device, and finds one that is plugged in later. No message does anything until the user's `midi.toml` names it; `status` shows the last one. Keys and pedals don't wait for answers. No control exists only on MIDI.
 
 ## Consistency Conventions
 
@@ -183,7 +183,8 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 | serde | 1.0.230 |
 | toml | 1.2.3 |
 | serde_json (step 3) | 1.0.157 |
-| midir (step 5) | 0.11.2 |
+| midir | 0.11.2 |
+| core-foundation (macOS only) | 0.10.1 |
 
 ## Structural Seed
 

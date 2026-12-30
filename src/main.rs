@@ -4,6 +4,7 @@ mod command;
 mod engine;
 mod fm;
 mod library;
+mod midi;
 mod music;
 mod notation;
 mod session;
@@ -236,7 +237,7 @@ fn run_session() -> Result<(), Box<dyn Error>> {
     let socket = command::socket()?;
     let listener = session::open_socket(&socket)?;
     let (_sink, player) = open_player()?;
-    session::run(player, Library::new(library::directory()?), listener);
+    session::run(player, &library::directory()?, listener);
     std::thread::sleep(DRAIN);
     std::fs::remove_file(socket)?;
     Ok(())

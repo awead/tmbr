@@ -17,6 +17,8 @@ The music is saved by itself after every change, as the groove `last`. After end
 
 Kept grooves are [groove files](grooves.md) in `~/.config/tmbr/grooves/`. You can edit, rename or delete them, play them with `tmbr groove`, and add others, such as those in the `grooves` directory of `tmbr`.
 
+A pedal can do the same as the keys, see [Pedals](#pedals).
+
 To let an LLM play, tell it to run `tmbr guide`, which prints this page and [Grooves](grooves.md).
 
 ## For the LLM
@@ -90,6 +92,24 @@ These don't wait for the bar:
 
 [Grooves](grooves.md) explains the key, chords, layers, patterns and sounds. `tmbr --help` lists what `settings` can contain, except `pitches`, `duration` and `volume`.
 
+## Pedals
+
+A foot pedal or other MIDI device can stop, undo and set the volume, also while another window has the focus. It is optional, and can be plugged in at any time. `tmbr` listens to all MIDI inputs, on every channel.
+
+The file `~/.config/tmbr/midi.toml` says what does what. Press the pedal, and the window and `tmbr status` show what it sends, such as `# MIDI: cc 64, which does nothing in …`. Put that name into the file. Every line is optional, and a change counts from the next press on:
+
+```toml
+stop = "cc 64"         # a control change, which most pedals send
+undo = "note 60"       # a note
+volume-up = "program 2"
+volume-down = "program 1"
+volume = "cc 11"       # an expression pedal: its position sets the volume
+```
+
+A control counts as pressed from a value of 64, so letting go of the pedal does nothing. Set pedals to momentary, not to latching or toggle, or only every other press works. Use an expression pedal only for `volume`, because each small movement counts as a press.
+
+If the person asks you to set up a pedal, have them press it, read the name in `tmbr status`, and write the file.
+
 ## The socket
 
 The commands reach the session through a Unix socket, `~/.config/tmbr/run/session.sock`, that only you can open. Other programs can use it too. Each request is one line of JSON and gets one line back:
@@ -102,6 +122,6 @@ The commands reach the session through a Unix socket, `~/.config/tmbr/run/sessio
 | `{"keep":"night"}` | `{"ok":"kept as night"}` |
 | `{"load":{"name":"night","in":4}}`, where `in` can be left out | `{"ok":"lands on bar 9"}` |
 | `{"volume":"up"}`, `{"volume":"down"}`, `{"volume":0.5}` | `{"ok":"volume 0.5"}` |
-| `"status"` | `{"status":{…}}` with `bar` (null while stopped), `volume`, `pending`, `notices` and `groove` |
+| `"status"` | `{"status":{…}}` with `bar` (null while stopped), `volume`, `pending`, `notices`, `midi` (the last message of a pedal, or null) and `groove` |
 
 If something is wrong, the answer is `{"error":"…"}` and nothing has changed.
