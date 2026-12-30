@@ -55,4 +55,5 @@ The web pages behind the facts and formulas in `tmbr`, and where each is used. E
 - **The session's window:** the `stty` options and the codes that clear the terminal are from general knowledge, and were tried on macOS.
 - **MIDI:** a note with a velocity of 0 counts as released is general knowledge. That macOS needs a run loop to find pedals plugged in later was measured.
 - **Vibrato and tremolo:** which depths and rates sound natural is from general knowledge.
+- **Sustain:** that synthesizers usually call the fall "decay" and the held level "sustain" is from general knowledge.
 - **Common conventions**, not looked up: hearing starts at about 20 Hz, and a sound has died away at -60 dB.

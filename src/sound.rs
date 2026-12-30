@@ -96,6 +96,15 @@ pub struct Options {
     #[arg(short, long)]
     pub attack: Option<f64>,
 
+    /// Level that the sound falls to after the attack and then holds, as a share of the volume:
+    /// 1 = stay at full volume, 0 = fall to silence [default: 1]
+    #[arg(long)]
+    pub sustain: Option<f64>,
+
+    /// Seconds the fall to the sustain level takes. Needs sustain [default: 0.2]
+    #[arg(long)]
+    pub sustain_time: Option<f64>,
+
     /// Seconds to fade out at the end, within the duration, 0 = stop at once [default: 0]
     #[arg(long)]
     pub release: Option<f64>,
@@ -245,6 +254,8 @@ impl Options {
             ratios,
             decay: self.decay.or(file.decay),
             attack: self.attack.or(file.attack),
+            sustain: self.sustain.or(file.sustain),
+            sustain_time: self.sustain_time.or(file.sustain_time),
             release: self.release.or(file.release),
             fm_ratio: self.fm_ratio.or(file.fm_ratio),
             fm_depth: self.fm_depth.or(file.fm_depth),
@@ -303,6 +314,10 @@ pub struct Tone {
     length: u64,
     /// Seconds to swell up to full volume.
     attack: f64,
+    /// Share of the volume that is held after the attack.
+    sustain: f64,
+    /// Seconds to fall to that share.
+    sustain_time: f64,
     /// Seconds to fade out at the end.
     release: f64,
     /// Pairs of samples per second.
@@ -338,6 +353,8 @@ impl Tone {
         let cutoff = Filter::new(&options, volume, duration, rate)?;
         let pitches = options.pitches.unwrap_or(vec![440.0]);
         let attack = options.attack.unwrap_or(0.0);
+        let sustain = options.sustain.unwrap_or(1.0);
+        let sustain_time = options.sustain_time.unwrap_or(0.2);
         let release = options.release.unwrap_or(0.0);
 
         let max_hz = max_hz(rate) / movement.highest();
@@ -359,6 +376,12 @@ impl Tone {
         }
         if !(attack.is_finite() && attack >= 0.0) {
             return Err("attack must be 0 or greater".into());
+        }
+        if !(0.0..=1.0).contains(&sustain) {
+            return Err("sustain must be between 0.0 and 1.0".into());
+        }
+        if !(sustain_time.is_finite() && sustain_time > 0.0) {
+            return Err("sustain-time must be greater than 0".into());
         }
         if !(release.is_finite() && release >= 0.0) {
             return Err("release must be 0 or greater".into());
@@ -406,6 +429,8 @@ impl Tone {
             position: 0,
             length: (duration * f64::from(rate.get())).ceil() as u64,
             attack,
+            sustain,
+            sustain_time,
             release,
             rate,
         })
@@ -421,18 +446,22 @@ impl Tone {
         self.partials.len() + modulated + noise + movement + FILTER_SINES * self.filters.len()
     }
 
-    /// Returns the volume at the current position, from 0 to 1, as set by attack and release.
+    /// Returns the volume at the current position, from 0 to 1, as set by attack, sustain and
+    /// release.
     ///
-    /// Both last at least [`FADE_SECS`] to prevent clicks. Sounds too short for that use a quarter
-    /// of their length, so they still reach full volume.
+    /// The release is multiplied with the fall to the sustain level, so it starts from wherever that
+    /// has got to. Each of the three lasts at least [`FADE_SECS`] to prevent clicks. Sounds too short
+    /// for that use a quarter of their length, so they still reach full volume.
     fn envelope(&self) -> f64 {
         let rate = f64::from(self.rate.get());
         let secs = self.position as f64 / rate;
         let remaining = (self.length - self.position) as f64 / rate;
         let shortest = FADE_SECS.min(self.length as f64 / rate / 4.0);
-        let fade_in = secs / shortest.max(self.attack);
+        let attack = shortest.max(self.attack);
+        let fade_in = secs / attack;
         let fade_out = remaining / shortest.max(self.release);
-        fade_in.min(fade_out).min(1.0)
+        let fallen = ((secs - attack) / shortest.max(self.sustain_time)).clamp(0.0, 1.0);
+        fade_in.min(fade_out).min(1.0) * (1.0 - (1.0 - self.sustain) * fallen)
     }
 }
 
@@ -608,6 +637,8 @@ mod tests {
             ratios: None,
             decay: Some(1.0),
             attack: Some(1.0),
+            sustain: Some(0.5),
+            sustain_time: Some(1.0),
             release: Some(1.0),
             fm_ratio: Some(2.0),
             fm_depth: Some(1.0),
@@ -802,6 +833,50 @@ mod tests {
         assert!(level(1.0) > 0.99 && level(1.97) > 0.99);
         assert!((level(3.0) - 0.5).abs() < 0.02);
         assert!(level(3.98) < 0.02);
+    }
+
+    /// After an attack of 1 second the volume falls for 2, holds for 1 and fades out from there for 1.
+    /// A sound that ends during the fall still ends in silence, and one without an attack falls from
+    /// full volume at once.
+    #[test]
+    fn sustain_holds_a_lower_level() {
+        let file = "attack = 1\nsustain = 0.4\nsustain-time = 2\nrelease = 1";
+        for (cli, levels) in [
+            (
+                "-d 5",
+                [
+                    (1.0, 1.0),
+                    (1.99, 0.7),
+                    (3.5, 0.4),
+                    (4.49, 0.2),
+                    (4.98, 0.0),
+                ]
+                .as_slice(),
+            ),
+            ("-d 2.5", &[(1.0, 1.0), (1.99, 0.35), (2.48, 0.0)]),
+            (
+                "-d 2 -a 0 --release 0 --sustain 0",
+                &[(0.01, 1.0), (1.0, 0.5), (1.9, 0.05)],
+            ),
+        ] {
+            let samples = left(tone(&format!("-p 1000 -o 0 -v 1 {cli}"), file).unwrap());
+            for &(secs, expected) in levels {
+                let peak = peak(&samples, secs);
+                assert!((peak - expected).abs() < 0.03, "{cli} at {secs}: {peak}");
+            }
+        }
+    }
+
+    /// However short the fall to the sustain level is, neighboring samples stay as close as in the
+    /// fades at the ends, so it doesn't click. It waits for the fade at the start, so the sound still
+    /// reaches full volume.
+    #[test]
+    fn sustain_falls_without_a_click() {
+        let samples =
+            left(tone("-p 20 -o 0 -v 1 -d 1 --sustain 0 --sustain-time 1e-9", "").unwrap());
+        assert!(samples.iter().any(|&s| s > 0.9));
+        let steps = samples.windows(2).map(|pair| (pair[1] - pair[0]).abs());
+        assert!(steps.fold(0.0, f64::max) < 0.01);
     }
 
     /// The limit is 22050 Hz on the slow device, and 24000 Hz however fast the device is.
@@ -1193,6 +1268,11 @@ mod tests {
             "--decay=-1",
             "-a inf",
             "--attack=-1",
+            "--sustain 1.1",
+            "--sustain=-0.1",
+            "--sustain NaN",
+            "--sustain-time 0",
+            "--sustain-time inf",
             "--release inf",
             "--release=-1",
             "--inharmonicity=-1",
