@@ -23,7 +23,7 @@ One running session owns the music. Clients (the LLM through `tmbr` commands, th
 | --- | --- |
 | Clients | `cli`, `window`, `midi` |
 | Protocol | `command` |
-| Owner | `session` |
+| Owner | `session`, `library` |
 | Pure core | `arrangement`, `notation`, `music` |
 | Audio | `engine`, `sound`, `additive`, `fm`, `subtractive`, `stereo`, `noise` |
 
@@ -45,6 +45,11 @@ flowchart TD
   cli --> sound
   session --> arrangement
   session --> engine
+  session --> library
+  cli --> library
+  command --> library
+  library --> arrangement
+  library --> sound
   arrangement --> notation
   arrangement --> music
   arrangement --> sound
@@ -53,7 +58,7 @@ flowchart TD
   sound --> synth[additive, fm, subtractive, stereo, noise]
 ```
 
-An arrow means "calls or uses"; there are no other dependencies between modules. `session` starts `window` and `midi` and gives them a channel to send commands on; they never call it. `cli` uses `window` only to give the terminal back when the program ends early, and `engine` and `arrangement` to open the player and for `tmbr groove`. `command` holds only message types and the socket client; `session` serves them. `arrangement` uses `sound` only for the options and built-in sounds, not for audio.
+An arrow means "calls or uses"; there are no other dependencies between modules. `session` starts `window` and `midi` and gives them a channel to send commands on; they never call it. `cli` uses `window` only to give the terminal back when the program ends early, and `engine` and `arrangement` to open the player and for `tmbr groove`. `command` holds only message types and the socket client; `session` serves them. `arrangement` uses `sound` only for the options, not for audio. `library` reads and writes the user's files; `arrangement` gets its sounds through a function it is given, and `command` uses `library` only for the directory of the socket.
 
 ### AD-1 — Only the session changes the music
 
@@ -89,13 +94,13 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `session`, `arrangement`
 - **Prevents:** a good groove being lost
-- **Rule:** `undo` takes back the group that landed or was accepted last: cancelled if still pending, reversed on the next bar if it has landed. An undo is not itself a group, so pressing twice takes back two, also within one bar; there is no redo. The reply and the window name what was undone. `keep <name>` saves the music without pending changes and refuses a name in use. Loading a groove is an ordinary, undoable edit. Master volume, `play` and `stop` are not undone. The session saves the groove `last` after every landed group unless the music is empty, so a crash or lost audio device loses nothing.
+- **Rule:** `undo` takes back the group that landed or was accepted last: cancelled if still pending, reversed on the next bar if it has landed. An undo is not itself a group, so pressing twice takes back two, also within one bar; there is no redo. The reply and the window name what was undone. The last 100 landed groups can be undone. `keep <name>` saves the music without pending changes, but with a pending undo already made, and refuses a name in use. Loading a groove is an ordinary, undoable edit. Master volume, `play` and `stop` are not undone. The session saves the groove `last` after every landed group unless the music is empty, so a crash or lost audio device loses nothing.
 
 ### AD-7 — One kind of layer
 
 - **Binds:** `arrangement`, `engine`
 - **Prevents:** separate models for background and loops
-- **Rule:** A layer is a name, a sound, a pattern, an octave, a level, a mute switch and what it follows: `chords` (default), `key`, or `none`. It holds its own copy of the sound's settings; the sound's name only picks the starting point, and an edit may change single settings. Ambient background is a layer with a long pattern and slow sound. Percussion is a layer that follows `none`: it has a pitch in Hz that every step plays, whatever the key. It exists only once asked for.
+- **Rule:** A layer is a name, a sound, a pattern, an octave, a level, a mute switch and what it follows: `chords` (default), `key`, or `none`. It holds its own copy of the sound's settings; the sound's name only picks the starting point, and an edit may change single settings. A sound's file is read when an edit sets the sound, not again later. Ambient background is a layer with a long pattern and slow sound. Percussion is a layer that follows `none`: it has a pitch in Hz that every step plays, whatever the key. It exists only once asked for.
 
 ### AD-8 — Notes are scale steps
 
@@ -162,7 +167,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 | Concern | Convention |
 | --- | --- |
 | Names | Layers, sounds and grooves: lowercase letters, digits and hyphens |
-| Files | TOML in `~/.config/tmbr/sounds/` and `grooves/`; built-in sounds ship in the binary, and a user's file of the same name wins (step 4). Grooves store full sound settings |
+| Files | TOML in `~/.config/tmbr/sounds/` and `grooves/`; built-in sounds ship in the binary, and a user's file of the same name wins. Saved grooves store full sound settings instead of the sound's name |
 | Sounds | The existing option names, without `pitches`, `duration` and `volume` |
 | Errors | One plain sentence for the user, as today; never end a session over a bad command |
 | Guide for the LLM | `docs/playing.md`, also printed by `tmbr guide`; its examples are tested. It tells the LLM to change only what was asked |

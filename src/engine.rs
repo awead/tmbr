@@ -116,7 +116,7 @@ fn playable(
 impl Engine {
     /// Starts an arrangement that has been through [`playable`].
     fn new(mut arrangement: Arrangement, rate: SampleRate) -> Self {
-        arrangement.rewind();
+        arrangement.begin(0);
         Self {
             arrangement,
             changes: Vec::new(),
@@ -565,6 +565,7 @@ impl Source for Playback {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arrangement::tests::built_in;
 
     /// Samples per second in the tests.
     const RATE: u32 = 48_000;
@@ -582,7 +583,7 @@ mod tests {
     /// Reads and checks a groove in A minor at 120 beats per minute.
     fn arrangement(rest: &str) -> Result<Arrangement, String> {
         let text = format!("tempo = 120\nkey = \"A minor\"\n{rest}");
-        playable(Arrangement::parse(&text)?, rate(), false)
+        playable(Arrangement::parse(&text, &built_in)?, rate(), false)
     }
 
     /// Changes the music in a bar, as the session does.
@@ -637,9 +638,11 @@ mod tests {
     #[test]
     fn does_not_drift() {
         let mut engine = engine("layers.a.pattern = \"1\"").unwrap();
-        engine.arrangement =
-            Arrangement::parse("tempo = 97.3\nkey = \"A minor\"\nlayers.a.pattern = \"1\"")
-                .unwrap();
+        engine.arrangement = Arrangement::parse(
+            "tempo = 97.3\nkey = \"A minor\"\nlayers.a.pattern = \"1\"",
+            &built_in,
+        )
+        .unwrap();
         let exact = 1000.0 * 4.0 * 60.0 / 97.3 * f64::from(RATE);
         assert!((engine.position_of(1000.0) as f64 - exact).abs() <= 0.5);
     }
@@ -658,7 +661,9 @@ mod tests {
     fn tempo_changes_on_the_bar() {
         let mut engine = engine("layers.a.pattern = \"1 ~\"").unwrap();
         let fast = "tempo = 240\nkey = \"A minor\"\nlayers.a.pattern = \"1 ~\"";
-        engine.changes.push((1, Arrangement::parse(fast).unwrap()));
+        engine
+            .changes
+            .push((1, Arrangement::parse(fast, &built_in).unwrap()));
         let heard: Vec<_> = peaks(&mut engine, 4.0).iter().map(|&p| p > 0.01).collect();
         let expected: Vec<_> = (0..40)
             .map(|i| if i < 20 { i < 10 } else { i % 10 < 5 })
@@ -671,7 +676,7 @@ mod tests {
     fn held_notes_follow_the_tempo() {
         let pad = |tempo| {
             let text = format!("tempo = {tempo}\nkey = \"A minor\"\nlayers.a.pattern = \"<1 _>\"");
-            Arrangement::parse(&text).unwrap()
+            Arrangement::parse(&text, &built_in).unwrap()
         };
         let mut engine = Engine::new(pad(120), rate());
         let mut slow = pad(60);

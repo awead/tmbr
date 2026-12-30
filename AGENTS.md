@@ -33,6 +33,7 @@ Tests make no sound and need no audio device. Running the binary plays through t
 - A live session adds these:
   - `src/command.rs`: what clients can ask, as JSON, and the client side of the socket.
   - `src/session.rs`: `Session` owns the music and plans the changes. `Remote` sends it requests, from the socket or the window.
+  - `src/library.rs`: `Library` reads and writes the user's sounds and grooves in `~/.config/tmbr/`. `tmbr groove` uses it for sounds too.
   - `src/window.rs`: shows the session in its terminal and reads the keys.
 - Built-in sounds are in `sounds/`, listed in `BUILT_IN`, and example grooves in `grooves/`.
 
@@ -72,6 +73,8 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 - `Playback` runs on the audio thread: it must never wait, lock, allocate or free memory. Do the work in `Engine`, except for what must be heard at once, because `Engine` is 0.2 seconds ahead.
 - Gains only change through `glide`, or notes and the mix click.
 - Only `Session` changes the music. Clients send a `Request`; everything they can do must be one.
+- Every change to the session's music goes through `Session::plan` while it plays, and `Session::land` once it has landed, or undo and the saved `last` groove miss it.
+- Tests must not touch the user's own files: give `Library` a directory from `library::tests::directory`.
 - Call `window::restore` before the program exits during a session, or the terminal stays without echo.
 - A note in a groove lasts its length in the pattern plus the sound's release, so chords overlap. In a single sound the release is part of the duration.
 - `playable` in `src/engine.rs` must refuse everything that can't be played, because the engine panics on it later. Every arrangement goes through it, as `Player::check`.

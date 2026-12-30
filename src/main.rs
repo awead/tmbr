@@ -3,6 +3,7 @@ mod arrangement;
 mod command;
 mod engine;
 mod fm;
+mod library;
 mod music;
 mod notation;
 mod session;
@@ -15,6 +16,7 @@ use arrangement::Arrangement;
 use clap::{Parser, Subcommand};
 use command::{Reply, Request, Volume};
 use engine::Player;
+use library::Library;
 use rodio::{
     DeviceSinkBuilder, MixerDeviceSink,
     cpal::{self, ErrorKind},
@@ -70,6 +72,25 @@ enum Command {
         /// 'layers.bass.level = 0.2' 'remove layers.pad'. They land together or not at all
         #[arg(required = true)]
         edits: Vec<String>,
+
+        /// Wait for this many bars [default: 1]
+        #[arg(long = "in", value_name = "BARS")]
+        bars: Option<u32>,
+    },
+
+    /// Take back the last change to the session's music; again takes back the one before
+    Undo,
+
+    /// Save the session's music under a new name, without what is still planned
+    Keep {
+        /// Name in lowercase letters, digits and hyphens
+        name: String,
+    },
+
+    /// Change the session's music to a saved groove
+    Load {
+        /// Name it was kept under, or `last` for the music that was played last
+        name: String,
 
         /// Wait for this many bars [default: 1]
         #[arg(long = "in", value_name = "BARS")]
@@ -182,7 +203,9 @@ fn play_groove(path: &Path, volume: f64) -> Result<(), Box<dyn Error>> {
     if !(0.0..=1.0).contains(&volume) {
         return Err("volume must be between 0.0 and 1.0".into());
     }
-    let arrangement = Arrangement::parse(&read(path)?).map_err(error)?;
+    let library = Library::new(library::directory()?);
+    let sounds = |_: &str, name: &str| library.sound(name);
+    let arrangement = Arrangement::parse(&read(path)?, &sounds).map_err(error)?;
     let (_sink, mut player) = open_player()?;
     player.controls().change_volume(|_| volume);
     player.play(player.check(arrangement).map_err(error)?);
@@ -213,7 +236,7 @@ fn run_session() -> Result<(), Box<dyn Error>> {
     let socket = command::socket()?;
     let listener = session::open_socket(&socket)?;
     let (_sink, player) = open_player()?;
-    session::run(player, listener);
+    session::run(player, Library::new(library::directory()?), listener);
     std::thread::sleep(DRAIN);
     std::fs::remove_file(socket)?;
     Ok(())
@@ -243,6 +266,9 @@ fn run_command(command: Command) -> Result<(), Box<dyn Error>> {
         Command::Groove { file, volume } => play_groove(&file, volume),
         Command::Session => run_session(),
         Command::Edit { edits, bars } => ask(&Request::Edit { edits, bars }),
+        Command::Undo => ask(&Request::Undo),
+        Command::Keep { name } => ask(&Request::Keep(name)),
+        Command::Load { name, bars } => ask(&Request::Load { name, bars }),
         Command::Play => ask(&Request::Play),
         Command::Stop => ask(&Request::Stop),
         Command::Volume { volume } => ask(&Request::Volume(volume)),
@@ -287,6 +313,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arrangement::tests::built_in;
     use clap::CommandFactory;
     use rodio::SampleRate;
     use std::num::NonZero;
@@ -366,7 +393,8 @@ mod tests {
         grooves.extend(blocks.map(|rest| rest.split("```").next().unwrap().to_string()));
         assert!(grooves.len() > 2);
         for groove in grooves {
-            let checked = Arrangement::parse(&groove).and_then(|groove| player().check(groove));
+            let checked =
+                Arrangement::parse(&groove, &built_in).and_then(|groove| player().check(groove));
             assert!(checked.is_ok(), "{groove}\n{:?}", checked.err());
         }
         for (name, _) in sound::BUILT_IN {
@@ -404,11 +432,16 @@ mod tests {
     #[test]
     fn guide_matches_the_code() {
         let page = include_str!("../docs/playing.md");
-        let remote = session::Session::new(player()).start();
+        let directory = library::tests::directory();
+        let library = Library::new(directory.clone());
+        let remote = session::Session::new(player(), library).start();
         for example in page.lines().filter(|line| line.starts_with("    tmbr")) {
             let args = Args::try_parse_from(words(example)).map_err(|e| e.to_string());
             let request = match args.unwrap().command.unwrap() {
                 Command::Edit { edits, bars } => Request::Edit { edits, bars },
+                Command::Undo => Request::Undo,
+                Command::Keep { name } => Request::Keep(name),
+                Command::Load { name, bars } => Request::Load { name, bars },
                 Command::Play => Request::Play,
                 Command::Stop => Request::Stop,
                 Command::Volume { volume } => Request::Volume(volume),
@@ -422,6 +455,7 @@ mod tests {
             let name = format!("tmbr {}", command.get_name());
             assert!(page.contains(&name), "playing.md needs `{name}`");
         }
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     /// Every web link in the other pages must be listed with the references.

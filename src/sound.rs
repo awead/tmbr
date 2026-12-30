@@ -7,7 +7,7 @@ use crate::{
     subtractive::Filter,
 };
 use rodio::{ChannelCount, SampleRate, Source};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{f64::consts::TAU, num::NonZero, time::Duration};
 
 /// Lowest pitch: about the limit of hearing. It also keeps a pitch under 1200 harmonics, which
@@ -27,7 +27,7 @@ pub const BUILT_IN: [(&str, &str); 3] = [
 /// The options that describe a sound, both on the command line and in a config file.
 ///
 /// An option that is `None` was not given, so its default applies.
-#[derive(clap::Args, Clone, Deserialize, Default, PartialEq)]
+#[derive(clap::Args, Clone, Deserialize, Default, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Options {
     /// Fundamental pitches in Hz, comma separated, all played at once [default: 440]
@@ -137,26 +137,18 @@ pub struct Options {
 }
 
 impl Options {
-    /// Returns the built-in sound of this name.
-    ///
-    /// # Errors
-    ///
-    /// Returns a message that lists the names if there is none.
-    pub fn built_in(name: &str) -> Result<Self, String> {
-        let Some((_, text)) = BUILT_IN.iter().find(|(known, _)| *known == name) else {
-            let names = BUILT_IN.map(|(known, _)| known).join(", ");
-            return Err(format!(
-                "there is no sound `{name}`; the sounds are {names}"
-            ));
-        };
-        toml::from_str(text).map_err(|e| format!("{name}: {e}"))
+    /// Returns the built-in sound of this name, if there is one.
+    pub fn built_in(name: &str) -> Option<Self> {
+        let (_, text) = BUILT_IN.iter().find(|(known, _)| *known == name)?;
+        Some(toml::from_str(text).expect("built-in sounds are valid"))
     }
 
     /// Combines command line options with those from the config file; the command line wins.
     ///
     /// `levels` replaces `overtones` and `rolloff`, and `ratios` replaces `overtones`, `harmonics`
     /// and `inharmonicity`. An option on the command line therefore also overrides whatever
-    /// replaces it in the file, and the other way round.
+    /// replaces it in the file, and the other way round. The result never has both, so it can be
+    /// saved as a file.
     ///
     /// # Errors
     ///
@@ -180,15 +172,22 @@ impl Options {
         let replaces_ratios =
             self.overtones.is_some() || self.harmonics.is_some() || self.inharmonicity.is_some();
         let ratios = self.ratios.or(file.ratios.filter(|_| !replaces_ratios));
+        let levels = self.levels.or(file.levels.filter(|_| !replaces_levels));
 
         Ok(Self {
             pitches: self.pitches.or(file.pitches),
-            overtones: self.overtones.or(file.overtones),
+            overtones: self
+                .overtones
+                .or(file.overtones)
+                .filter(|_| levels.is_none() && ratios.is_none()),
             volume: self.volume.or(file.volume),
             duration: self.duration.or(file.duration),
-            rolloff: self.rolloff.or(file.rolloff),
-            harmonics: self.harmonics.or(file.harmonics),
-            levels: self.levels.or(file.levels.filter(|_| !replaces_levels)),
+            rolloff: self.rolloff.or(file.rolloff).filter(|_| levels.is_none()),
+            harmonics: self
+                .harmonics
+                .or(file.harmonics)
+                .filter(|_| ratios.is_none()),
+            levels,
             inharmonicity: self
                 .inharmonicity
                 .or(file.inharmonicity)

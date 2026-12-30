@@ -10,7 +10,7 @@ use std::{
 };
 
 /// The keys, shown below the music.
-const HELP: &str = "space: stop    +/-: volume    Ctrl-C: end the session";
+const HELP: &str = "space: stop    u: undo    +/-: volume    Ctrl-C: end the session";
 /// How often to look for something new to show.
 const REFRESH: Duration = Duration::from_millis(50);
 /// Clears the terminal and moves to its top left corner.
@@ -32,6 +32,7 @@ impl Key {
     fn of(byte: u8) -> Option<Self> {
         match byte {
             b' ' => Some(Self::Ask(Request::Stop)),
+            b'u' => Some(Self::Ask(Request::Undo)),
             b'+' | b'=' => Some(Self::Ask(Request::Volume(Volume::Up))),
             b'-' => Some(Self::Ask(Request::Volume(Volume::Down))),
             3 => Some(Self::End),
@@ -114,6 +115,7 @@ mod tests {
     #[test]
     fn keys_do_what_the_help_says() {
         assert_eq!(Key::of(b' '), Some(Key::Ask(Request::Stop)));
+        assert_eq!(Key::of(b'u'), Some(Key::Ask(Request::Undo)));
         let volume = |change| Some(Key::Ask(Request::Volume(change)));
         assert_eq!(Key::of(b'+'), volume(Volume::Up));
         assert_eq!(Key::of(b'-'), volume(Volume::Down));
