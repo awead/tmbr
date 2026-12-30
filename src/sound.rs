@@ -27,7 +27,7 @@ pub const BUILT_IN: [(&str, &str); 3] = [
 /// The options that describe a sound, both on the command line and in a config file.
 ///
 /// An option that is `None` was not given, so its default applies.
-#[derive(clap::Args, Clone, Deserialize, Default)]
+#[derive(clap::Args, Clone, Deserialize, Default, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Options {
     /// Fundamental pitches in Hz, comma separated, all played at once [default: 440]

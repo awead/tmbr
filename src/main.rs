@@ -1,16 +1,20 @@
 mod additive;
 mod arrangement;
+mod command;
 mod engine;
 mod fm;
 mod music;
 mod notation;
+mod session;
 mod sound;
 mod stereo;
 mod subtractive;
+mod window;
 
 use arrangement::Arrangement;
 use clap::{Parser, Subcommand};
-use engine::Engine;
+use command::{Reply, Request, Volume};
+use engine::Player;
 use rodio::{
     DeviceSinkBuilder, MixerDeviceSink,
     cpal::{self, ErrorKind},
@@ -56,7 +60,47 @@ enum Command {
         #[arg(short, long, default_value_t = 1.0)]
         volume: f64,
     },
+
+    /// Start a live session in this terminal window, for the commands below to play
+    Session,
+
+    /// Change the music of the session: on the next bar, or at once while it is stopped
+    Edit {
+        /// Lines of a groove file, or `remove` and what to remove, each in quotes, such as
+        /// 'layers.bass.level = 0.2' 'remove layers.pad'. They land together or not at all
+        #[arg(required = true)]
+        edits: Vec<String>,
+
+        /// Wait for this many bars [default: 1]
+        #[arg(long = "in", value_name = "BARS")]
+        bars: Option<u32>,
+    },
+
+    /// Start the music of the session from its first bar
+    Play,
+
+    /// Fade out the music of the session at once
+    Stop,
+
+    /// Change the loudness of the session at once
+    Volume {
+        /// up, down, or a number from 0.0 to 1.0
+        volume: Volume,
+    },
+
+    /// Show the session's music as a groove file, with the bar and what is planned
+    Status,
+
+    /// Print the guide to playing a session, written for an LLM
+    Guide,
 }
+
+/// What `tmbr guide` prints: how to play, then the groove format that edits use.
+const GUIDE: &str = concat!(
+    include_str!("../docs/playing.md"),
+    "\n",
+    include_str!("../docs/grooves.md")
+);
 
 /// Runs the program, and prints any error and exits with status 1.
 fn main() {
@@ -87,10 +131,12 @@ fn stops_playback(kind: ErrorKind) -> bool {
 
 /// Prints an error from the device while it plays, and exits with status 1 if it has stopped.
 ///
-/// A stopped device never reaches the end of the tone, so [`run`] would wait forever.
+/// A stopped device never reaches the end of the tone, so [`run`] would wait forever. A session has
+/// changed the terminal, which must be put back first.
 fn stream_error(error: cpal::Error) {
     eprintln!("audio stream error: {error}");
     if stops_playback(error.kind()) {
+        window::restore();
         std::process::exit(1);
     }
 }
@@ -133,15 +179,82 @@ fn read(path: &Path) -> Result<String, String> {
 /// Fails if the file cannot be read or played, or no audio device opens.
 fn play_groove(path: &Path, volume: f64) -> Result<(), Box<dyn Error>> {
     let error = |e| format!("{}: {e}", path.display());
+    if !(0.0..=1.0).contains(&volume) {
+        return Err("volume must be between 0.0 and 1.0".into());
+    }
     let arrangement = Arrangement::parse(&read(path)?).map_err(error)?;
+    let (_sink, mut player) = open_player()?;
+    player.controls().change_volume(|_| volume);
+    player.play(player.check(arrangement).map_err(error)?);
+    loop {
+        std::thread::park();
+    }
+}
+
+/// Opens the default audio device for music that can change. It plays as long as the first part of
+/// the result is kept.
+///
+/// # Errors
+///
+/// Fails if no audio device opens.
+fn open_player() -> Result<(MixerDeviceSink, Player), Box<dyn Error>> {
     let sink = open_device()?;
     let rate = sink.config().sample_rate();
-    let engine = Engine::new(arrangement, volume, rate, needs_mono(&sink)).map_err(error)?;
-    engine.play(sink.mixer());
+    let player = Player::new(sink.mixer(), rate, needs_mono(&sink));
+    Ok((sink, player))
+}
+
+/// Runs a live session until the user ends it.
+///
+/// # Errors
+///
+/// Fails if a session is already running, or if the socket or an audio device doesn't open.
+fn run_session() -> Result<(), Box<dyn Error>> {
+    let socket = command::socket()?;
+    let listener = session::open_socket(&socket)?;
+    let (_sink, player) = open_player()?;
+    session::run(player, listener);
+    std::thread::sleep(DRAIN);
+    std::fs::remove_file(socket)?;
     Ok(())
 }
 
-/// Reads the command line, and plays a groove, or a single sound to its end.
+/// Sends a request to the running session and prints the answer.
+///
+/// # Errors
+///
+/// Fails if there is no session, or it refuses.
+fn ask(request: &Request) -> Result<(), Box<dyn Error>> {
+    match command::send(&command::socket()?, request)? {
+        Reply::Ok(done) => println!("{done}"),
+        Reply::Status(status) => print!("{status}"),
+        Reply::Error(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
+/// Runs a subcommand.
+///
+/// # Errors
+///
+/// Fails if the subcommand does.
+fn run_command(command: Command) -> Result<(), Box<dyn Error>> {
+    match command {
+        Command::Groove { file, volume } => play_groove(&file, volume),
+        Command::Session => run_session(),
+        Command::Edit { edits, bars } => ask(&Request::Edit { edits, bars }),
+        Command::Play => ask(&Request::Play),
+        Command::Stop => ask(&Request::Stop),
+        Command::Volume { volume } => ask(&Request::Volume(volume)),
+        Command::Status => ask(&Request::Status),
+        Command::Guide => {
+            print!("{GUIDE}");
+            Ok(())
+        }
+    }
+}
+
+/// Reads the command line, and runs a subcommand, or plays a single sound to its end.
 ///
 /// The wait for the end is also over if rodio drops the tone early, since there is nothing left to
 /// hear.
@@ -151,8 +264,8 @@ fn play_groove(path: &Path, volume: f64) -> Result<(), Box<dyn Error>> {
 /// Fails if a file cannot be read, an option is invalid, or no audio device opens.
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = Args::parse();
-    if let Some(Command::Groove { file, volume }) = &args.command {
-        return play_groove(file, *volume);
+    if let Some(command) = args.command {
+        return run_command(command);
     }
     let file = match &args.config {
         Some(path) => {
@@ -186,6 +299,12 @@ mod tests {
         NonZero::new(hz).unwrap()
     }
 
+    /// Returns a player without a device.
+    fn player() -> Player {
+        let (mixer, _) = rodio::mixer::mixer(NonZero::new(2).unwrap(), rate(RATE));
+        Player::new(&mixer, rate(RATE), false)
+    }
+
     /// Every option needs a section in settings.md, and every documented example must be valid.
     ///
     /// Examples with `--config` are checked with the first config shown on the same page, and those
@@ -217,8 +336,7 @@ mod tests {
             let examples: Vec<_> = doc.lines().filter(|l| l.starts_with("    tmbr")).collect();
             assert!(!examples.is_empty());
             for example in examples {
-                let command = example.split('#').next().unwrap();
-                let result = Args::try_parse_from(command.split_whitespace())
+                let result = Args::try_parse_from(words(example))
                     .map_err(|e| e.to_string())
                     .and_then(|args| {
                         if let Some(Command::Groove { file, .. }) = &args.command {
@@ -248,19 +366,61 @@ mod tests {
         grooves.extend(blocks.map(|rest| rest.split("```").next().unwrap().to_string()));
         assert!(grooves.len() > 2);
         for groove in grooves {
-            let engine = Arrangement::parse(&groove)
-                .and_then(|arrangement| Engine::new(arrangement, 1.0, rate(RATE), false));
-            assert!(engine.is_ok(), "{groove}\n{:?}", engine.err());
+            let checked = Arrangement::parse(&groove).and_then(|groove| player().check(groove));
+            assert!(checked.is_ok(), "{groove}\n{:?}", checked.err());
         }
         for (name, _) in sound::BUILT_IN {
             assert!(page.contains(&format!("| `{name}` |")), "{name}");
         }
         for command in page.lines().filter(|line| line.starts_with("    tmbr")) {
-            let args = Args::try_parse_from(command.split('#').next().unwrap().split_whitespace());
+            let args = Args::try_parse_from(words(command));
             let Some(Command::Groove { file, .. }) = args.unwrap().command else {
                 panic!("not a groove: {command}");
             };
             assert!(read(&file).is_ok(), "{command}");
+        }
+    }
+
+    /// Returns the words of an example command, as a shell would split them: single quotes keep
+    /// words together, and `#` outside them starts a comment.
+    fn words(example: &str) -> Vec<String> {
+        let mut words = Vec::new();
+        for (i, part) in example.split('\'').enumerate() {
+            if i % 2 == 1 {
+                words.push(part.to_string());
+                continue;
+            }
+            let code = part.split('#').next().unwrap();
+            words.extend(code.split_whitespace().map(str::to_string));
+            if code != part {
+                break;
+            }
+        }
+        words
+    }
+
+    /// A session must accept every command of the guide, one after the other. The guide must name
+    /// every subcommand for playing one.
+    #[test]
+    fn guide_matches_the_code() {
+        let page = include_str!("../docs/playing.md");
+        let remote = session::Session::new(player()).start();
+        for example in page.lines().filter(|line| line.starts_with("    tmbr")) {
+            let args = Args::try_parse_from(words(example)).map_err(|e| e.to_string());
+            let request = match args.unwrap().command.unwrap() {
+                Command::Edit { edits, bars } => Request::Edit { edits, bars },
+                Command::Play => Request::Play,
+                Command::Stop => Request::Stop,
+                Command::Volume { volume } => Request::Volume(volume),
+                Command::Status => Request::Status,
+                _ => continue,
+            };
+            let reply = remote.ask(request);
+            assert!(!matches!(reply, Reply::Error(_)), "{example}\n{reply:?}");
+        }
+        for command in Args::command().get_subcommands() {
+            let name = format!("tmbr {}", command.get_name());
+            assert!(page.contains(&name), "playing.md needs `{name}`");
         }
     }
 
@@ -273,6 +433,7 @@ mod tests {
             include_str!("../docs/settings.md"),
             include_str!("../docs/sounds.md"),
             include_str!("../docs/grooves.md"),
+            include_str!("../docs/playing.md"),
         ] {
             for link in page.split("](http").skip(1) {
                 let link = format!("](http{})", link.split(')').next().unwrap());

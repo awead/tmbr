@@ -6,6 +6,8 @@ A groove is a TOML file with a tempo, a key, a chord sequence and any number of 
     tmbr groove grooves/night-drive.toml            # the same chords with a bass and an arpeggio
     tmbr groove grooves/night-drive.toml -v 0.3     # quieter
 
+To change the music while it plays, use a [live session](playing.md) instead, where the same keys are edited one at a time.
+
 `--volume` (`-v`) sets the loudness of the whole mix, from 0 to 1. The default is 1.
 
 ## A complete example
@@ -111,4 +113,4 @@ A note's `release` comes after its length in the pattern, so chords can overlap.
 
 ## Limits
 
-About 1000 sine waves can sound at once on a device at 48000 Hz, and fewer at higher rates. Every overtone is one, FM doubles that, and notes that are still fading count too. A groove that could go above the limit is refused before it plays.
+About 1000 sine waves can sound at once on a device at 48000 Hz, and fewer at higher rates. Every overtone is one, FM doubles that, and notes that are still fading count too. A groove that could go above the limit is refused before it plays, and so is a change in a session.

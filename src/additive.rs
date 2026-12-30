@@ -10,7 +10,7 @@ pub type Partial = (f64, f64, f64);
 /// Which harmonics the overtones are taken from: every one, or only the odd or even ones.
 ///
 /// The variants have no documentation of their own because clap would print it in `--help`.
-#[derive(Clone, Copy, ValueEnum, Deserialize)]
+#[derive(Clone, Copy, ValueEnum, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Harmonics {
     All,
