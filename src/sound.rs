@@ -417,11 +417,7 @@ impl Tone {
     pub fn sines(&self) -> usize {
         let modulated = self.modulators.iter().filter(|m| m.is_active()).count();
         let noise = usize::from(self.noise.is_some());
-        let movement = if self.movement.is_active() {
-            MOVEMENT_SINES
-        } else {
-            0
-        };
+        let movement = MOVEMENT_SINES * usize::from(self.movement.is_active());
         self.partials.len() + modulated + noise + movement + FILTER_SINES * self.filters.len()
     }
 
@@ -555,14 +551,15 @@ mod tests {
     }
 
     /// The built-in sounds never change, whatever is added. Each is summed up in one number, in which
-    /// every sample has another weight than its neighbors. If this fails, fix the code and not the
-    /// numbers.
+    /// every sample has another weight than its neighbors. They play for 0.1 seconds, where even the
+    /// shortest is still heard as it ends, and for 5, longer than any attack and release. If this
+    /// fails, fix the code and not the numbers.
     #[test]
     fn built_in_sounds_never_change() {
-        let sums = BUILT_IN.map(|(name, _)| {
+        let sum = |name: &str, secs: f64| {
             let options = Options {
                 pitches: Some(vec![220.0, 330.0]),
-                duration: Some(1.0),
+                duration: Some(secs),
                 volume: Some(1.0),
                 ..Options::built_in(name).unwrap()
             };
@@ -570,14 +567,71 @@ mod tests {
             if let Some(noise) = &mut tone.noise {
                 noise.state = 1;
             }
-            let weighted = tone
-                .zip(0..)
-                .map(|(s, i)| f64::from(s) * f64::from(i % 101));
-            (name, weighted.sum::<f64>())
-        });
-        let expected = [1281.7937, -87.0577, 655.8956, 52.5246, 577.7296, 0.5552];
-        for ((name, sum), expected) in sums.into_iter().zip(expected) {
-            assert!((sum - expected).abs() < 0.001, "{name}: {sum}");
+            let samples = tone.zip(0..);
+            let weighted = samples.map(|(s, i)| f64::from(s) * f64::from(i % 101));
+            weighted.sum::<f64>()
+        };
+        for (name, short, long) in [
+            ("glass", 121.7294, 1281.7936),
+            ("hi-hat", -82.7162, -87.0577),
+            ("kick", 760.9360, 655.8956),
+            ("round-bass", -68.5138, 52.6449),
+            ("snare", 595.0625, 577.7296),
+            ("warm-pad", 0.1614, 0.2782),
+        ] {
+            for (secs, expected) in [(0.1, short), (5.0, long)] {
+                let sum = sum(name, secs);
+                assert!((sum - expected).abs() < 0.001, "{name}, {secs} s: {sum}");
+            }
+        }
+    }
+
+    /// Every option reaches the sound from the file and from the command line. This names all fields,
+    /// so that a new one doesn't compile until it is here. `levels` and `ratios` are apart, because
+    /// they replace others.
+    #[test]
+    fn merge_keeps_every_option() {
+        let lists = Options {
+            levels: Some(vec![1.0]),
+            ratios: Some(vec![2.0]),
+            ..Options::default()
+        };
+        let others = Options {
+            pitches: Some(vec![220.0]),
+            overtones: Some(3),
+            volume: Some(0.5),
+            duration: Some(1.0),
+            rolloff: Some(2.0),
+            harmonics: Some(Harmonics::Odd),
+            levels: None,
+            inharmonicity: Some(0.1),
+            ratios: None,
+            decay: Some(1.0),
+            attack: Some(1.0),
+            release: Some(1.0),
+            fm_ratio: Some(2.0),
+            fm_depth: Some(1.0),
+            fm_decay: Some(1.0),
+            vibrato: Some(20.0),
+            vibrato_rate: Some(6.0),
+            tremolo: Some(0.5),
+            tremolo_rate: Some(6.0),
+            pitch_start: Some(1.0),
+            pitch_time: Some(1.0),
+            noise: Some(0.5),
+            low_cut: Some(100.0),
+            cutoff: Some(500.0),
+            resonance: Some(1.0),
+            cutoff_end: Some(300.0),
+            cutoff_time: Some(1.0),
+            mono: Some(true),
+            pitch_spread: Some(1.0),
+            overtone_spread: Some(1.0),
+        };
+        for options in [lists, others] {
+            let from_file = Options::default().merge(options.clone()).unwrap();
+            let from_cli = options.clone().merge(Options::default()).unwrap();
+            assert!(from_file == options && from_cli == options);
         }
     }
 
@@ -887,6 +941,19 @@ mod tests {
         assert_eq!(count("-p 3000 -o 8 --pitch-start 24"), 1);
         assert_eq!(count("-p 3000 -o 8 --pitch-start -24"), 7);
         assert_eq!(count("-p 3000 -o 8 --vibrato 1200"), 3);
+    }
+
+    /// While the pitch is an octave up, FM may only be as deep as in a sound that was set there. Each
+    /// depth is read a quarter of the way through a cycle of the modulator.
+    #[test]
+    fn movement_limits_the_fm_depth() {
+        let depth = |pitch: f64, cli: &str| {
+            let cli = format!("-p {pitch} -o 0 --fm-depth 50 {cli}");
+            tone(&cli, "").unwrap().modulators[0].phase(0.0, 0.25 / pitch)
+        };
+        let raised = depth(5000.0, "--pitch-start 12");
+        assert!((raised - depth(10_000.0, "")).abs() < 1e-9);
+        assert!(raised < depth(5000.0, ""));
     }
 
     /// Tremolo starts at the volume, and half a swing later has taken its share away.
