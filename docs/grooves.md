@@ -146,4 +146,4 @@ In a session, a layer keeps its sound as it was when you set it. After changing 
 
 ## Limits
 
-About 1000 sine waves can sound at once on a device at 48000 Hz, and fewer at higher rates. Every overtone is one, FM doubles that, and notes that are still fading count too. A groove that could go above the limit is refused before it plays, and so is a change in a session.
+About 1000 sine waves can sound at once on a device at 48000 Hz, and fewer at higher rates. Every overtone is one, FM doubles that, each note's noise, `cutoff` and `low-cut` count as one more each, and notes that are still fading count too. A groove that could go above the limit is refused before it plays, and so is a change in a session.

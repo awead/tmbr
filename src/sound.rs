@@ -357,10 +357,10 @@ impl Tone {
     }
 
     /// Returns how many sine waves have to be computed for each sample, which is most of the work.
-    /// Noise is about as much as one.
+    /// Noise and each filter are about as much as one.
     pub fn sines(&self) -> usize {
         let modulated = self.modulators.iter().filter(|m| m.is_active()).count();
-        self.partials.len() + modulated + usize::from(self.noise.is_some())
+        self.partials.len() + modulated + usize::from(self.noise.is_some()) + self.filters.len()
     }
 
     /// Returns the volume at the current position, from 0 to 1, as set by attack and release.
@@ -812,6 +812,21 @@ mod tests {
         let samples = &samples[RATE as usize..2 * RATE as usize];
         for (hz, gain) in [(500.0, 0.241), (1000.0, 0.7), (8000.0, 1.0)] {
             assert!((level(samples, hz) - gain / 3.0).abs() < 0.003, "{hz}");
+        }
+    }
+
+    /// Both filters work at once, so only the middle stays, and both count as work.
+    #[test]
+    fn low_cut_and_cutoff_leave_the_middle() {
+        let cli = "-p 100 -v 1 --ratios 1,10,100 -r 0 --mono -d 2.1";
+        let tone = tone(cli, "low-cut = 400\ncutoff = 2500").unwrap();
+        assert_eq!(tone.sines(), 5);
+        let samples = left(tone);
+        let samples = &samples[RATE as usize..2 * RATE as usize];
+        let middle = level(samples, 1000.0);
+        assert!(middle > 0.3);
+        for hz in [100.0, 10_000.0] {
+            assert!(level(samples, hz) < 0.1 * middle, "{hz}");
         }
     }
 
