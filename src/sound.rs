@@ -1242,7 +1242,7 @@ mod tests {
             let cli = "-p 440 -o 0 --string 0.5 --string-tone 8000 -v 1 -d 2 --mono";
             let samples = left(tone(&format!("{cli} {movement}"), "").unwrap());
             let held = &samples[RATE as usize / 2..samples.len() - RATE as usize / 10];
-            for part in held.chunks_exact(RATE as usize / 20) {
+            for part in held.as_chunks::<{ RATE as usize / 20 }>().0 {
                 let level = (part.iter().map(|s| s * s).sum::<f64>() / part.len() as f64).sqrt();
                 assert!(level > 0.44, "{movement}: {level}");
             }
