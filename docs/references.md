@@ -36,13 +36,21 @@ The web pages behind the facts and formulas in `tmbr`, and where each is used. E
 | [Simper's post to the music-dsp list](https://mail-archive.com/music-dsp@music.columbia.edu/msg02431.html) | The filter's cutoff formula, tan(π × cutoff / sample rate) | `Filter::step` in `src/subtractive.rs` |
 | [Loudness concepts and panning laws](https://www.cs.cmu.edu/~music/icm-online/readings/panlaws/) | Equal loudness wherever a sound is placed | `gains` in `src/stereo.rs` |
 
+## MIDI
+
+| Page | What it supports | Used in |
+|---|---|---|
+| [Summary of MIDI 1.0 messages](https://midi.org/summary-of-midi-1-0-messages) | The first byte of a note, control change and program change | `Message::read` in `src/midi.rs` |
+| [MIDI 1.0 control change messages](https://midi.org/midi-1-0-control-change-messages) | A pedal is on from a value of 64. Controls 64 and 11 are the sustain and expression pedals | `src/midi.rs`, [Playing](playing.md#pedals) |
+
 ## Libraries
 
-[clap](https://docs.rs/clap/), [rodio](https://docs.rs/rodio/), [cpal](https://docs.rs/cpal/), [serde](https://serde.rs/), [serde_json](https://docs.rs/serde_json/) and [toml](https://docs.rs/toml/). Their versions are in `Cargo.toml` and `Cargo.lock`, and were checked on [crates.io](https://crates.io/).
+[clap](https://docs.rs/clap/), [rodio](https://docs.rs/rodio/), [cpal](https://docs.rs/cpal/), [serde](https://serde.rs/), [serde_json](https://docs.rs/serde_json/), [toml](https://docs.rs/toml/), [midir](https://docs.rs/midir/) and, on macOS, [core-foundation](https://docs.rs/core-foundation/). Their versions are in `Cargo.toml` and `Cargo.lock`, and were checked on [crates.io](https://crates.io/).
 
 ## Without a source
 
 - **Recipes and built-in sounds:** apart from the ratios above, their settings are guesses at what sounds right, not measurements of instruments.
 - **Defaults and limits:** choices made for `tmbr`, such as the stereo spread of 0.5. The limit of 1000 sine waves comes from measuring one Mac.
 - **The session's window:** the `stty` options and the codes that clear the terminal are from general knowledge, and were tried on macOS.
+- **MIDI:** a note with a velocity of 0 counts as released is general knowledge. That macOS needs a run loop to find pedals plugged in later was measured.
 - **Common conventions**, not looked up: hearing starts at about 20 Hz, and a sound has died away at -60 dB.

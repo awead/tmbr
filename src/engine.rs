@@ -254,6 +254,12 @@ impl Controls {
         self.run.store(0, Relaxed);
     }
 
+    /// Returns whether nothing may be heard.
+    #[cfg(test)]
+    pub fn is_silent(&self) -> bool {
+        self.run.load(Relaxed) == 0
+    }
+
     /// Returns the bar that is being heard, counted from 0.
     pub fn bar(&self) -> u64 {
         self.bar.load(Relaxed)

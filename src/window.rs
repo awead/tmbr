@@ -68,10 +68,10 @@ pub fn restore() {
 }
 
 /// Shows the music whenever it, the bar or the plans have changed.
-fn draw(ask: impl Fn(Request) -> Reply) {
+fn draw(status: impl Fn() -> Reply) {
     let mut shown = String::new();
     loop {
-        let text = match ask(Request::Status) {
+        let text = match status() {
             Reply::Status(status) => format!("{status}\n{HELP}\n"),
             Reply::Ok(text) | Reply::Error(text) => format!("{text}\n\n{HELP}\n"),
         };
@@ -84,19 +84,18 @@ fn draw(ask: impl Fn(Request) -> Reply) {
     }
 }
 
-/// Shows the session and sends it what the keys ask for, until the user ends it.
+/// Shows the session's status and passes on what the keys ask for, until the user ends it.
 ///
 /// Without a terminal there is nothing to show and there are no keys, so it goes on until the
 /// program is stopped.
-pub fn run(ask: impl Fn(Request) -> Reply + Clone + Send + 'static) {
+pub fn run(status: impl Fn() -> Reply + Send + 'static, press: impl Fn(Request)) {
     if stdout().is_terminal() {
-        let ask = ask.clone();
-        spawn(move || draw(ask));
+        spawn(move || draw(status));
     }
     if stdin().is_terminal() && take_keys() {
         for byte in stdin().lock().bytes().map_while(Result::ok) {
             match Key::of(byte) {
-                Some(Key::Ask(request)) => drop(ask(request)),
+                Some(Key::Ask(request)) => press(request),
                 Some(Key::End) => return restore(),
                 None => {}
             }
