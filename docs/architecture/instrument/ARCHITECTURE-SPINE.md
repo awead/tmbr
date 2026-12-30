@@ -25,7 +25,7 @@ One running session owns the music. Clients (the LLM through `tmbr` commands, th
 | Protocol | `command` |
 | Owner | `session`, `library` |
 | Pure core | `arrangement`, `notation`, `music` |
-| Audio | `engine`, `sound`, `additive`, `fm`, `subtractive`, `stereo`, `noise`, `movement` |
+| Audio | `engine`, `sound`, `additive`, `fm`, `subtractive`, `stereo`, `noise`, `movement`, `unison` |
 
 ## Invariants & Rules
 
@@ -55,7 +55,7 @@ flowchart TD
   arrangement --> sound
   engine --> arrangement
   engine --> sound
-  sound --> synth[additive, fm, subtractive, stereo, noise, movement]
+  sound --> synth[additive, fm, subtractive, stereo, noise, movement, unison]
 ```
 
 An arrow means "calls or uses"; there are no other dependencies between modules. `session` starts `window` and `midi` and gives them a channel to send commands on; they never call it. `cli` uses `window` only to give the terminal back when the program ends early, and `engine` and `arrangement` to open the player and for `tmbr groove`. `command` holds only message types and the socket client; `session` serves them. `arrangement` uses `sound` only for the options, not for audio. `library` reads and writes the user's files; `arrangement` gets its sounds through a function it is given, and `command` uses `library` only for the directory of the socket.

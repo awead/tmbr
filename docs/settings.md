@@ -13,6 +13,8 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`levels`](#levels) | `-l` | | Your own level for each overtone |
 | [`inharmonicity`](#inharmonicity) | `-i` | 0 | Stretches overtones sharp |
 | [`ratios`](#ratios) | | | Your own frequency for each overtone |
+| [`unison`](#unison) | | 1 | How many copies of each pitch play |
+| [`detune`](#detune) | | 10 | How far out of tune the copies are |
 | [`decay`](#decay) | | 0 | How the sound rings out |
 | [`attack`](#attack) | `-a` | 0 | How slowly the sound swells in |
 | [`sustain`](#sustain) | | 1 | The level the sound falls to and holds |
@@ -39,6 +41,7 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`mono`](#mono) | | false | Same sound left and right |
 | [`pitch-spread`](#pitch-spread) | | 0.5 | How far apart the notes of a chord are |
 | [`overtone-spread`](#overtone-spread) | | 0.5 | How far overtones are moved left and right |
+| [`unison-spread`](#unison-spread) | | 0 | How far apart the copies of a pitch are |
 | [`sample-rate`](#sample-rate) | | the device's | How many samples per second the audio device plays (command line only) |
 | [`config`](#config-file) | `-c` | | Config file to read (command line only) |
 
@@ -57,9 +60,11 @@ The fundamentals in Hz, comma separated. They all play at once, and every other 
     tmbr -p 261.63,329.63,392        # C major chord
     tmbr -p 220,222 --mono           # slightly out of tune, so it pulses twice a second
 
+To make every note thicker with copies that are slightly out of tune, use [`unison`](#unison).
+
 In stereo they are placed from left to right in the order you give them: see [`pitch-spread`](#pitch-spread).
 
-Each must be at least 20 Hz and below 24000 Hz, or below half your audio device's sample rate if that is lower (22050 Hz on a 44100 Hz device). Notes from middle C up:
+Each must be at least 20 Hz and below 24000 Hz, or below half your audio device's sample rate if that is lower (22050 Hz on a 44100 Hz device). [`vibrato`](#vibrato), [`pitch-start`](#pitch-start) and [`detune`](#detune) lower that limit. Notes from middle C up:
 
 | C4 | D4 | E4 | F4 | G4 | A4 | B4 | C5 |
 |---|---|---|---|---|---|---|---|
@@ -83,7 +88,7 @@ Peak level from 0 (silent) to 1 (the loudest possible without distortion).
 
     tmbr -v 0.1
 
-This caps the whole mix, in the left and the right channel alike. Adding pitches or overtones never distorts, but each one gets quieter to make room, so a rich sound can seem quieter than a plain one at the same volume.
+This caps the whole mix, in the left and the right channel alike. Adding pitches, overtones or [`unison`](#unison) copies never distorts, but each one gets quieter to make room, so a rich sound can seem quieter than a plain one at the same volume.
 
 ## overtones
 
@@ -95,7 +100,7 @@ How many overtones play above each fundamental. More of them sound brighter and 
 
 The fundamental is not counted, so 8 overtones means harmonics 1 to 9. Partials at or above the same upper limit as [`pitches`](#pitches) are inaudible and are dropped without a message.
 
-Avoid more than about 1000 overtones in total, counting those of every pitch. The sound can stutter if the computer can't keep up, especially with FM or on an audio device with a high sample rate.
+Avoid more than about 1000 overtones in total, counting those of every pitch and of every [`unison`](#unison) copy: 3 pitches with 30 overtones and 7 copies have 630. The sound can stutter if the computer can't keep up, especially with FM or on an audio device with a high sample rate.
 
 Cannot be combined with [`levels`](#levels) or [`ratios`](#ratios), which set the count themselves.
 
@@ -173,6 +178,51 @@ The exact frequency of each partial as a multiple of the pitch, replacing `overt
 - Only the ratios you list play. Include 1 to hear the pitch itself.
 - Values must be above 0, in any order. Ratios below 1 sound below the pitch.
 - Loudness follows [`rolloff`](#rolloff), or [`levels`](#levels) if you give one per ratio.
+
+## unison
+
+How many copies of every pitch play at once, each slightly out of tune with the others, like several players on the same note. It makes a sound thick and lively. 1 is just the note.
+
+| Unison | Character |
+|---|---|
+| 1 | One clean note |
+| 2 | A regular pulse, like a piano or a 12-string guitar that is slightly out of tune |
+| 3 | Thicker, with a less regular pulse |
+| 5 to 7 | An even shimmer: the big synthesizer sound |
+
+    tmbr -p 220 -o 30 --unison 2 -d 4                                         # pulses
+    tmbr -p 220 -o 30 --unison 7 --detune 15 -v 0.6 -d 4                      # thick and shimmering
+    tmbr -p 220,277.18,329.63 -o 20 --unison 5 --unison-spread 1 -v 0.6 -d 4  # wide chord
+
+It takes a whole number from 1 to 7, and can be combined with every other setting. [`detune`](#detune) sets how far out of tune the copies are, and [`unison-spread`](#unison-spread) how far apart they are in stereo.
+
+- Each copy has all the overtones and FM of the pitch. [`noise`](#noise) is not copied. [`vibrato`](#vibrato), [`tremolo`](#tremolo), glides and the filter act on all copies together.
+- The copies share the [`volume`](#volume), so that they can never distort, even when they all peak together. They rarely do, so the sound is usually quieter: 2 copies have on average about 71% of the level of one, 3 have 58% and 7 have 38%. Raise `volume` to make up for it or, in a groove, the layer's `level`.
+- `noise` keeps its level, so it stands out more. Lower it if there is too much hiss.
+- The copies start at different points of their wave, so that a note doesn't start with a burst.
+- Avoid many copies of a sound with many overtones: 7 copies are 7 times the work, and the sound can stutter. See the advice in [`overtones`](#overtones). In a [groove](grooves.md#limits), where the number of sine waves is limited, use 3 copies or lower `overtones`.
+
+## detune
+
+How far the outermost copies of [`unison`](#unison) are above and below the pitch, in cents, which are hundredths of a semitone. The others are spread evenly in between: at 10, 2 copies are at -10 and +10, and 3 are at -10, 0 and +10. It does nothing while `unison` is 1.
+
+| Detune | Character |
+|---|---|
+| 2 to 5 | Slow, gentle movement |
+| 10 to 20 | Thick, but still in tune |
+| 30 to 50 | Clearly out of tune |
+| 100 | A semitone each way: a cluster of notes |
+
+    tmbr -p 220 -o 30 --unison 3 --detune 4 -d 4   # slow movement
+    tmbr -p 220 -o 30 --unison 3 --detune 40 -d 4  # sour
+
+Any value from 0 to 100 works, and it can be combined with every other setting.
+
+- An even number of copies has none exactly on the pitch, but still sounds centered on it.
+- The copies pulse against each other as often per second as they are Hz apart. With 2 copies and a detune of 10, that is about 2.5 times a second at 220 Hz and 5 times at 440 Hz. Cents are relative, so high notes pulse faster than low ones, and harmonic *n* pulses *n* times as fast as the pitch.
+- Use less for high notes and for chords, which otherwise blur, and more for bass notes, which pulse slowly.
+- Avoid 0 with several copies: they then don't move against each other, which only makes the sound quieter.
+- Overtones for which the highest copy would go above the upper limit are left out, in every copy. The highest [`pitches`](#pitches) you can use are lower for the same reason.
 
 ## decay
 
@@ -303,7 +353,7 @@ Swings the pitch up and down, as singers, violinists and flutists do. The value 
 
 Any value from 0 to 1200 works, and it can be combined with every other setting.
 
-- Everything with a pitch moves together: all pitches, their overtones and FM, equally left and right. [`noise`](#noise) and the filters stay where they are.
+- Everything with a pitch moves together: all pitches, their [`unison`](#unison) copies, overtones and FM, equally left and right. [`noise`](#noise) and the filters stay where they are.
 - It starts on the pitch, going up first, at the beginning of every note. There is no delay before it sets in.
 - Overtones that would go above the upper limit at the top of the swing are left out for the whole sound. The highest [`pitches`](#pitches) you can use are lower for the same reason.
 
@@ -536,7 +586,7 @@ The sound is stereo unless you turn this on. Mono plays exactly the same sound l
     tmbr -p 220 -o 20 --mono
     tmbr -p 220,277.18,329.63 --mono
 
-It takes `true` or `false`. On the command line `--mono` means true, and `--mono=false` (with the equals sign) turns stereo back on when the config file has `mono = true`. It can be combined with every other setting, but [`pitch-spread`](#pitch-spread) and [`overtone-spread`](#overtone-spread) then do nothing.
+It takes `true` or `false`. On the command line `--mono` means true, and `--mono=false` (with the equals sign) turns stereo back on when the config file has `mono = true`. It can be combined with every other setting, but [`pitch-spread`](#pitch-spread), [`overtone-spread`](#overtone-spread) and [`unison-spread`](#unison-spread) then do nothing.
 
 - Use it to hear notes pulse against each other, as when tuning by ear. In stereo they are partly in different ears, so the pulsing is weaker.
 - An audio device with only one channel always gets mono.
@@ -554,9 +604,9 @@ How far apart the notes of a chord are in stereo. The first pitch is on the left
     tmbr -p 220,277.18,329.63 --pitch-spread 1 --overtone-spread 0     # outer notes on one side each
     tmbr -p 277.18,220,329.63 --pitch-spread 1                         # lowest note in the center
 
-Any value from 0 to 1 works, and it can be combined with every other setting. It does nothing with a single pitch, which is always in the center, or with [`mono`](#mono).
+Any value from 0 to 1 works, and it can be combined with every other setting. It does nothing with a single pitch, which is always in the center, with its [`unison`](#unison) copies around it, or with [`mono`](#mono).
 
-- Only the loudness differs between left and right, so the notes stay exactly in tune.
+- Only the loudness differs between left and right, so the notes stay exactly in tune. Only [`unison-spread`](#unison-spread) makes the pitch differ.
 - With the default `overtone-spread` of 0.5, some overtones of the outer notes reach the other side even at 1.
 - Avoid values near 1 with only two notes on headphones, unless you want one note in each ear.
 
@@ -568,16 +618,38 @@ How far overtones are moved left and right of their pitch, which makes even a si
 |---|---|
 | 0 | Every overtone in the same place as its pitch |
 | 0.5 | Wide, but every overtone of a single note is in both speakers |
-| 1 | Each overtone of a single note is in one speaker only |
+| 1 | Each overtone of a single note is in one speaker only, if [`unison-spread`](#unison-spread) is 0 |
 
     tmbr -p 110 -o 30 --overtone-spread 0
     tmbr -p 110 -o 30 --overtone-spread 1
 
 Any value from 0 to 1 works, and it can be combined with every other setting. It does nothing with [`mono`](#mono).
 
-- It needs overtones to move. With `-o 0` a single note sounds the same left and right, even with FM, because the frequencies FM adds stay with the partial they come from.
+- It needs overtones to move. With `-o 0` a single note sounds the same left and right, even with FM, because the frequencies FM adds stay with the partial they come from. To make such a note wide, use [`unison`](#unison) with `unison-spread`.
 - Avoid high values with only one or two overtones: there is nothing to balance the first one, so the sound leans to one side.
 - It adds to [`pitch-spread`](#pitch-spread), but nothing moves further than fully left or right.
+- All [`unison`](#unison) copies of an overtone move to the same side.
+
+## unison-spread
+
+How far apart the copies of [`unison`](#unison) are in stereo. The lowest goes to the left, the highest to the right, and the others evenly between them. It does nothing while `unison` is 1, or with [`mono`](#mono).
+
+| Value | Character |
+|---|---|
+| 0 | Every copy equally left and right, unless the other two spreads move it |
+| 0.5 | Wide, with every copy of a single pitch in both speakers |
+| 1 | Very wide: the lowest copy of a single pitch only on the left, the highest only on the right |
+
+    tmbr -p 220 -o 20 --unison 5 --unison-spread 0 -v 0.6 -d 4  # thick, but less wide
+    tmbr -p 220 -o 20 --unison 5 --unison-spread 1 -v 0.6 -d 4  # all around you
+
+Any value from 0 to 1 works, and it can be combined with every other setting.
+
+- Above 0, the two sides differ slightly in pitch, which is what makes it sound wide. At 0, both have the same pitches.
+- It adds to [`pitch-spread`](#pitch-spread) and [`overtone-spread`](#overtone-spread), but nothing moves further than fully left or right. If those are high, there is less room to spread the copies.
+- Copies in different speakers pulse less against each other, most of all on headphones.
+- Mixed down to mono, the sound only loses its width. Nothing cancels out because of delays, as there are none.
+- Avoid high values with only 2 copies on headphones, unless you want a different pitch in each ear.
 
 ## sample-rate
 

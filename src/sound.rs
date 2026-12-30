@@ -6,6 +6,7 @@ mod movement;
 mod noise;
 mod stereo;
 mod subtractive;
+mod unison;
 
 use additive::{Harmonics, Partial, Series};
 use fm::{Fm, Modulator};
@@ -16,9 +17,10 @@ use serde::{Deserialize, Serialize};
 use std::{f64::consts::TAU, num::NonZero, time::Duration};
 use stereo::{Stereo, gains};
 use subtractive::{CutoffType, Filter};
+use unison::Unison;
 
 /// Lowest pitch: about the limit of hearing. It also keeps a pitch under 1200 harmonics, which
-/// usually play in real time, but not with FM at high sample rates.
+/// usually play in real time, but not with FM at high sample rates or with many unison copies.
 pub const MIN_HZ: f64 = 20.0;
 /// Partials at or above this are inaudible and are dropped.
 const MAX_HZ: f64 = 24_000.0;
@@ -88,6 +90,16 @@ pub struct Options {
         conflicts_with_all = ["overtones", "harmonics", "inharmonicity"]
     )]
     pub ratios: Option<Vec<f64>>,
+
+    /// Play this many copies of each pitch, slightly out of tune with each other, 1 to 7
+    /// [default: 1]
+    #[arg(long)]
+    pub unison: Option<u32>,
+
+    /// How far the outer copies are above and below the pitch, in cents, hundredths of a semitone.
+    /// Needs unison [default: 10]
+    #[arg(long)]
+    pub detune: Option<f64>,
 
     /// Seconds for the fundamental to ring out to silence (-60 dB); a partial at n times the pitch
     /// takes 1/n as long. 0 = steady tone [default: 0]
@@ -209,6 +221,11 @@ pub struct Options {
     /// all, 1 = as far as possible [default: 0.5]
     #[arg(long)]
     pub overtone_spread: Option<f64>,
+
+    /// How far apart the copies of a pitch are, the lowest on the left: 0 = all in the same place,
+    /// 1 = as far as possible. Needs unison [default: 0]
+    #[arg(long)]
+    pub unison_spread: Option<f64>,
 }
 
 impl Options {
@@ -268,6 +285,8 @@ impl Options {
                 .or(file.inharmonicity)
                 .filter(|_| ratios.is_none()),
             ratios,
+            unison: self.unison.or(file.unison),
+            detune: self.detune.or(file.detune),
             decay: self.decay.or(file.decay),
             attack: self.attack.or(file.attack),
             sustain: self.sustain.or(file.sustain),
@@ -294,6 +313,7 @@ impl Options {
             mono: self.mono.or(file.mono),
             pitch_spread: self.pitch_spread.or(file.pitch_spread),
             overtone_spread: self.overtone_spread.or(file.overtone_spread),
+            unison_spread: self.unison_spread.or(file.unison_spread),
         })
     }
 }
@@ -316,6 +336,10 @@ pub struct Tone {
     modulators: Vec<Modulator>,
     /// The left and right gain of each partial, in the same order.
     gains: Vec<[f64; 2]>,
+    /// Seconds that each partial is ahead with its modulator, in the same order: 0 unless there are
+    /// copies. Together, because a shift between the two would give each copy another tone, and some a
+    /// constant offset.
+    starts: Vec<f64>,
     /// How the pitch and the loudness move.
     movement: Movement,
     /// Seconds that the pitch is ahead of the time, which grow while it is raised. A pitch that
@@ -363,6 +387,7 @@ impl Tone {
         let series = Series::new(&options)?;
         let fm = Fm::new(&options)?;
         let movement = Movement::new(&options)?;
+        let unison = Unison::new(&options)?;
         let mut stereo = Stereo::new(&options)?;
         let volume = options.volume.unwrap_or(0.3);
         let duration = options.duration.unwrap_or(2.0);
@@ -377,14 +402,15 @@ impl Tone {
         let release = options.release.unwrap_or(0.0);
 
         let max_hz = max_hz(rate) / movement.highest();
-        let reason = if movement.highest() > 1.0 {
-            ", because vibrato or pitch-start raises them"
+        let highest_pitch = max_hz / unison.highest();
+        let reason = if movement.highest() * unison.highest() > 1.0 {
+            ", because vibrato, pitch-start or detune raises them"
         } else {
             ""
         };
-        if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= MIN_HZ && hz < max_hz) {
+        if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= MIN_HZ && hz < highest_pitch) {
             return Err(format!(
-                "pitches must be one or more values from {MIN_HZ} to below {max_hz:.0} Hz{reason}"
+                "pitches must be one or more values from {MIN_HZ} to below {highest_pitch:.0} Hz{reason}"
             ));
         }
         if !(0.0..=1.0).contains(&volume) {
@@ -407,29 +433,33 @@ impl Tone {
         }
 
         let audible = pitches.iter().enumerate().filter(|_| tonal > 0.0);
-        let (mut partials, mut modulators, mut sides) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut partials, mut modulators) = (Vec::new(), Vec::new());
+        let (mut sides, mut starts) = (Vec::new(), Vec::new());
         let (mut left, mut right) = (0.0, 0.0);
         for (i, &pitch) in audible {
             let pitch_place = stereo.pitch_place(i, pitches.len());
-            for partial in series.partials(pitch, max_hz) {
-                let (hz, amplitude, _) = partial;
+            for (hz, amplitude, decay_rate) in series.partials(pitch, highest_pitch) {
                 let place = if hz > pitch {
                     stereo.overtone_place(pitch_place, amplitude)
                 } else {
                     pitch_place
                 };
-                let side = gains(place);
-                left += amplitude * side[0];
-                right += amplitude * side[1];
-                partials.push(partial);
-                modulators.push(fm.modulator(pitch, hz, max_hz));
-                sides.push(side);
+                for copy in unison.copies() {
+                    let side = gains(stereo.copy_place(place, copy.place));
+                    left += amplitude * side[0];
+                    right += amplitude * side[1];
+                    let (pitch, hz) = (pitch * copy.ratio, hz * copy.ratio);
+                    partials.push((hz, amplitude, decay_rate));
+                    modulators.push(fm.modulator(pitch, hz, max_hz));
+                    sides.push(side);
+                    starts.push(copy.start / hz);
+                }
             }
         }
         let total = f64::max(left, right);
         if tonal > 0.0 && !(total.is_finite() && total > 0.0) {
             return Err(format!(
-                "nothing to play: at least one partial below {max_hz:.0} Hz needs a level above 0{reason}"
+                "nothing to play: at least one partial below {highest_pitch:.0} Hz needs a level above 0{reason}"
             ));
         }
         for (_, amplitude, _) in &mut partials {
@@ -440,6 +470,7 @@ impl Tone {
             partials,
             modulators,
             gains: sides,
+            starts,
             movement,
             ahead: 0.0,
             noise,
@@ -511,8 +542,10 @@ impl Iterator for Tone {
         self.position += 1;
 
         let mut wave = [0.0; 2];
-        let partials = self.partials.iter().zip(&self.modulators).zip(&self.gains);
-        for ((&(hz, amplitude, decay_rate), modulator), gains) in partials {
+        let places = self.gains.iter().zip(&self.starts);
+        let partials = self.partials.iter().zip(&self.modulators).zip(places);
+        for ((&(hz, amplitude, decay_rate), modulator), (gains, start)) in partials {
+            let clock = clock + start;
             let phase = TAU * hz * clock + modulator.phase(secs, clock);
             let sample = amplitude * (-decay_rate * secs).exp() * phase.sin();
             wave[0] += sample * gains[0];
@@ -656,6 +689,8 @@ mod tests {
             levels: None,
             inharmonicity: Some(0.1),
             ratios: None,
+            unison: Some(3),
+            detune: Some(20.0),
             decay: Some(1.0),
             attack: Some(1.0),
             sustain: Some(0.5),
@@ -682,6 +717,7 @@ mod tests {
             mono: Some(true),
             pitch_spread: Some(1.0),
             overtone_spread: Some(1.0),
+            unison_spread: Some(1.0),
         };
         for options in [lists, others] {
             let from_file = Options::default().merge(options.clone()).unwrap();
@@ -1315,6 +1351,78 @@ mod tests {
         assert!((level(&right, 1000.0) - 1.0).abs() < 0.002);
     }
 
+    /// Three copies are a semitone below, on the pitch and a semitone above, equally loud, and share
+    /// the volume. Overtones are copied too, and both sides are the same. FM is copied in tune: with a
+    /// depth of 1 and a ratio of 2, each copy has a sideband at 3 times its pitch, of the level J1(1) - J2(1).
+    #[test]
+    fn unison_adds_detuned_copies() {
+        let file = "unison = 3\ndetune = 100\novertones = 0\nvolume = 0.9";
+        let [left, right] = sides("-p 1000", file);
+        assert_eq!(left, right);
+        let ratio = 2f64.powf(1.0 / 12.0);
+        for (hz, expected) in [(1000.0 / ratio, 0.3), (1000.0, 0.3), (1000.0 * ratio, 0.3)] {
+            assert!((level(&left, hz) - expected).abs() < 0.01, "{hz}");
+        }
+        assert_eq!(tone("-o 4 --fm-depth 1", file).unwrap().sines(), 30);
+        let [left, _] = sides("-p 1000 --fm-depth 1 --fm-ratio 2", file);
+        assert!((level(&left, 3000.0 * ratio) - 0.3 * 0.325).abs() < 0.01);
+        assert_eq!(tone("-o 4 --unison 1", file).unwrap().sines(), 5);
+    }
+
+    /// Copies of an overtone are in one place, although overtones are spread, unless the copies are
+    /// spread themselves. Then the lowest is on the left and the highest on the right.
+    #[test]
+    fn unison_spread_separates_the_copies() {
+        let cli = "-p 1000 -v 1 --unison 2 --detune 100";
+        let gains = |cli: String| tone(&cli, "overtone-spread = 0.5").unwrap().gains;
+        let together = gains(format!("{cli} -o 1"));
+        assert!(together[0] == together[1] && together[2] == together[3]);
+        assert_ne!(together[0], together[2]);
+        let apart = gains(format!("{cli} -o 0 --unison-spread 1"));
+        assert_eq!(apart, [super::gains(-1.0), super::gains(1.0)]);
+        let mono = gains(format!("{cli} -o 1 --unison-spread 1 --mono"));
+        assert!(mono.iter().all(|&gains| gains == [1.0; 2]));
+    }
+
+    /// Whatever their number, copies start near the level that they have on average, 1 / sqrt(n), so a
+    /// note has no burst at its start. That goes for every overtone, or some would be silent there,
+    /// and also for those from FM, which has no constant offset either. Without detuning they keep
+    /// that level. Harmonics 3, 6 and so on of two copies are in step.
+    #[test]
+    fn unison_starts_near_its_average_level() {
+        for sound in ["-o 9 -r 0", "-o 0 --fm-depth 2"] {
+            let make = |copies: u32| {
+                let cli = format!("-p 200 -v 1 --mono --unison {copies} --detune 0 {sound}");
+                let [left, _] = sides(&cli, "");
+                left
+            };
+            let one = make(1);
+            for copies in 2..=7 {
+                let samples = make(copies);
+                let offset = samples.iter().sum::<f64>() / samples.len() as f64;
+                assert!(offset.abs() < 1e-6, "{sound}, {copies}: {offset}");
+                let average = 1.0 / f64::from(copies).sqrt();
+                for harmonic in (1..=5).filter(|k| copies != 2 || k % 3 != 0) {
+                    let hz = 200.0 * f64::from(harmonic);
+                    let ratio = level(&samples, hz) / level(&one, hz) / average;
+                    assert!(
+                        (0.6..1.4).contains(&ratio),
+                        "{sound}, {copies}, {harmonic}: {ratio}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The highest copy decides which overtones are below the limit, so that all copies have the same.
+    #[test]
+    fn unison_stays_below_the_limit() {
+        let count = |cli| tone(cli, "").unwrap().partials.len();
+        assert_eq!(count("-p 11900 -o 1"), 2);
+        assert_eq!(count("-p 11900 -o 1 --unison 2 --detune 100"), 2);
+        assert_eq!(count("-p 11900 -o 1 --unison 2 --detune 1"), 4);
+    }
+
     /// Covers values outside the range of each option, infinity, NaN and an empty list.
     #[test]
     fn rejects_bad_values() {
@@ -1361,6 +1469,14 @@ mod tests {
             "--pitch-time 0",
             "--pitch-time inf",
             "-p 20000 --pitch-start 12",
+            "--unison 0",
+            "--unison 8",
+            "--detune=-1",
+            "--detune 101",
+            "--detune NaN",
+            "-p 23900 --unison 2",
+            "--unison-spread 1.1",
+            "--unison-spread NaN",
             "--noise 1.1",
             "--noise NaN",
             "--low-cut 19",

@@ -11,7 +11,8 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 5. **Or let FM make the overtones.** Use `-o 0` with `fm-ratio` and `fm-depth` for electric and metallic sounds, and `fm-decay` to mellow them as they ring.
 6. **Too bright or too plain?** Add `cutoff` to take the top off any sound, `low-cut` to take the bottom off, `resonance` to make it nasal, and `cutoff-end` or `cutoff-wobble` to make it move. With `cutoff-type band`, the filter keeps only what is around the cutoff, for small and distant sounds.
 7. **Too stiff?** Add `vibrato` or `tremolo` to a steady sound, and `pitch-start` to let a note slide or a drum punch.
-8. **Wide or narrow?** Sounds are stereo. Raise `overtone-spread` for a wider note and `pitch-spread` for a wider chord, or use `mono` for none of it.
+8. **Too thin?** Add `unison` for several copies of each note, slightly out of tune, and set how much with `detune`.
+9. **Wide or narrow?** Sounds are stereo. Raise `overtone-spread` for a wider note, `pitch-spread` for a wider chord and `unison-spread` to pull the copies of `unison` apart, or use `mono` for none of it.
 
 ## Basic waves
 
@@ -116,6 +117,20 @@ Filtering makes these quieter than unfiltered sounds, so raise `volume` if neede
 - The synth bass closes its filter while it falls, so it gets darker and quieter together, and then holds.
 - The pluck keeps all its overtones until the end, because they fade together. With `decay` the high ones would go first, as on a real string.
 
+## Thick sounds
+
+`unison` plays several copies of every note, and `detune` sets how far out of tune they are. The copies share the volume, so these have a higher `volume`:
+
+    tmbr -p 220,261.63,329.63 -o 30 --unison 5 --detune 12 --cutoff 2500 -a 0.8 --release 2 -v 0.7 -d 6                     # thick saw pad: A minor
+    tmbr -p 220,277.18,329.63 -o 20 -r 1.3 --unison 7 --unison-spread 1 --overtone-spread 0.2 -a 1 --release 2 -v 0.6 -d 8  # wide pad: A major
+    tmbr -p 440 -o 30 --unison 7 --detune 18 --cutoff 6000 -a 0.02 --release 0.2 -v 0.6 -d 2                                # detuned synth lead
+    tmbr -p 261.63,329.63,392 -o 20 -i 0.0005 --unison 2 --detune 8 --decay 3 -v 0.5 -d 3                                   # honky-tonk piano
+    tmbr -p 246.94,329.63 -o 15 --unison 2 --detune 4 --decay 3 -v 0.5 -d 3                                                 # 12-string guitar, top two pairs
+
+- With 2 copies you hear a regular pulse, which suits the piano and the guitar. The pads and the lead have more, for an even shimmer.
+- A 12-string guitar has pairs of strings. The top two pairs are the same note twice, as here. In the lower four, one string is an octave higher: add that note, as in `-p 196,392`.
+- Copies multiply the work: the saw pad has 3 notes × 5 copies × 31 partials = 465 sine waves. In a groove, use 3 copies or fewer overtones, to leave room for other layers.
+
 ## Moving sounds
 
 `vibrato` moves the pitch, `tremolo` the loudness, and `pitch-start` lets a note glide into place.
@@ -149,7 +164,7 @@ The first three are the built-in sounds `kick`, `snare` and `hi-hat` of [grooves
     tmbr -p 130.81,164.81,196,261.63 -o 15 --decay 4 --pitch-spread 1 --overtone-spread 0.2 -d 4     # harp, low strings on the left
     tmbr -p 220,220.7 -o 15 --pitch-spread 1 --overtone-spread 0 -d 6                                # detuned pair, one on each side
 
-The detuned pair hardly pulses on headphones, because the two notes only meet in your head. Add `--mono` to hear the difference.
+The detuned pair hardly pulses on headphones, because the two notes only meet in your head. Add `--mono` to hear the difference. To detune every note of a chord like this, use `--unison 2 --detune 3 --unison-spread 1` with `--pitch-spread 0 --overtone-spread 0` instead of extra pitches: see [Thick sounds](#thick-sounds).
 
 ## Chords and textures
 
@@ -159,6 +174,8 @@ The detuned pair hardly pulses on headphones, because the two notes only meet in
     tmbr -p 220,220.6,261.63,329.63 -o 12 -r 1.3 -a 2 --release 3 -d 8  # slow pad: A minor
     tmbr -p 880 -o 6 -a 0.5 --decay 4 -d 4                              # soft chime that swells, then fades
     tmbr -p 440,466.16 -o 10 -d 3                                       # harsh semitone clash
+
+The chorus lists its copies as pitches. `--unison 3 --detune 5 --unison-spread 0.5` does nearly the same, for every note of a chord: see [Thick sounds](#thick-sounds).
 
 ## Experiments
 
