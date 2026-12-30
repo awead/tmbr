@@ -1,6 +1,7 @@
 //! A sound: its options, and the samples generated from them.
 
 mod additive;
+mod drive;
 mod fm;
 mod movement;
 mod noise;
@@ -9,6 +10,7 @@ mod subtractive;
 mod unison;
 
 use additive::{Harmonics, Partial, Series};
+use drive::{Drive, MAX_SHARE};
 use fm::{Fm, Modulator};
 use movement::Movement;
 use noise::Noise;
@@ -172,6 +174,11 @@ pub struct Options {
     #[arg(long)]
     pub noise: Option<f64>,
 
+    /// Overdrive the whole sound before it is filtered, like an amplifier turned up too far: 1 = warm,
+    /// 3 = gritty, 10 = fuzz. 0 = clean [default: 0]
+    #[arg(long)]
+    pub drive: Option<f64>,
+
     /// Remove low frequencies from the whole sound: those below this many Hz, increasingly.
     /// 0 = keep them [default: 0]
     #[arg(long)]
@@ -305,6 +312,7 @@ impl Options {
             pitch_start: self.pitch_start.or(file.pitch_start),
             pitch_time: self.pitch_time.or(file.pitch_time),
             noise: self.noise.or(file.noise),
+            drive: self.drive.or(file.drive),
             low_cut: self.low_cut.or(file.low_cut),
             cutoff: self.cutoff.or(file.cutoff),
             cutoff_type: self.cutoff_type.or(file.cutoff_type),
@@ -350,7 +358,9 @@ pub struct Tone {
     ahead: f64,
     /// The noise that is added to the partials, if any.
     noise: Option<Noise>,
-    /// The filters that the sum goes through, one after the other.
+    /// The overdrive that the sum goes through, if any.
+    drive: Option<Drive>,
+    /// The filters that it goes through then, one after the other.
     filters: Vec<Filter>,
     /// The right sample, while it waits for the left one to be played.
     right: Option<rodio::Sample>,
@@ -396,6 +406,7 @@ impl Tone {
         let duration = options.duration.unwrap_or(2.0);
         let noise = Noise::new(&options, volume)?;
         let tonal = 1.0 - options.noise.unwrap_or(0.0);
+        let drive = Drive::new(&options, volume, rate)?;
         let low_cut = Filter::low_cut(&options, volume, rate)?;
         let cutoff = Filter::new(&options, volume, duration, rate)?;
         let pitches = options.pitches.unwrap_or(vec![440.0]);
@@ -404,7 +415,11 @@ impl Tone {
         let sustain_time = options.sustain_time.unwrap_or(0.2);
         let release = options.release.unwrap_or(0.0);
 
-        let max_hz = max_hz(rate) / movement.highest();
+        let max_hz = match drive {
+            Some(_) => max_hz(rate).min(MAX_SHARE * f64::from(rate.get())),
+            None => max_hz(rate),
+        };
+        let max_hz = max_hz / movement.highest();
         let highest_pitch = max_hz / unison.highest();
         let reason = if movement.highest() * unison.highest() > 1.0 {
             ", because vibrato, pitch-start or detune raises them"
@@ -477,6 +492,7 @@ impl Tone {
             movement,
             ahead: 0.0,
             noise,
+            drive,
             filters: low_cut.into_iter().chain(cutoff).collect(),
             right: None,
             position: 0,
@@ -498,7 +514,8 @@ impl Tone {
         let movement = MOVEMENT_SINES * usize::from(self.movement.is_active());
         let wobbling = self.filters.iter().filter(|f| f.wobbles()).count();
         let filters = FILTER_SINES * self.filters.len() + WOBBLE_SINES * wobbling;
-        self.partials.len() + MODULATOR_SINES * modulated + noise + movement + filters
+        let drive = self.drive.as_ref().map_or(0, Drive::sines);
+        self.partials.len() + MODULATOR_SINES * modulated + noise + movement + drive + filters
     }
 
     /// Returns the volume at the current position, from 0 to 1, as set by attack, sustain and
@@ -557,6 +574,9 @@ impl Iterator for Tone {
         if let Some(noise) = &mut self.noise {
             let sample = noise.sample(secs);
             wave = wave.map(|side| side + sample);
+        }
+        if let Some(drive) = &mut self.drive {
+            wave = drive.apply(wave);
         }
         for filter in &mut self.filters {
             wave = filter.apply(wave, secs);
@@ -709,6 +729,7 @@ mod tests {
             pitch_start: Some(1.0),
             pitch_time: Some(1.0),
             noise: Some(0.5),
+            drive: Some(2.0),
             low_cut: Some(100.0),
             cutoff: Some(500.0),
             cutoff_type: Some(CutoffType::Band),
@@ -1106,6 +1127,86 @@ mod tests {
         }
     }
 
+    /// The expected levels are those of a sine through x / sqrt(1 + x^2), calculated separately. The
+    /// volume doesn't change them, and the peak stays at the volume.
+    #[test]
+    fn drive_adds_odd_harmonics() {
+        for (drive, expected) in [(1, [0.08, 0.01]), (3, [0.22, 0.08]), (10, [0.31, 0.17])] {
+            for volume in [1.0, 0.1] {
+                let cli = format!("-p 1000 -o 0 --drive {drive} -v {volume}");
+                let [left, right] = sides(&cli, "drive = 5");
+                assert_eq!(left, right);
+                let level = |harmonic: f64| level(&left, 1000.0 * harmonic) / level(&left, 1000.0);
+                assert!(
+                    (level(3.0) - expected[0]).abs() < 0.02,
+                    "{drive}: {}",
+                    level(3.0)
+                );
+                assert!(
+                    (level(5.0) - expected[1]).abs() < 0.02,
+                    "{drive}: {}",
+                    level(5.0)
+                );
+                assert!(level(2.0) < 0.001 && level(4.0) < 0.001);
+                let loudest = left.iter().fold(0.0, |max, s| s.abs().max(max));
+                assert!(loudest <= volume + 1e-6 && loudest > 0.97 * volume);
+            }
+        }
+    }
+
+    /// Everything but the harmonics of a high pitch is 60 dB below it, whatever the rate of the
+    /// device: for a sine at most drive, where tones that alias would be only about 15 dB below without
+    /// care, and for a pitch whose overtones reach up to half the rate.
+    #[test]
+    fn drive_does_not_alias() {
+        let sines = [44_100, 48_000, 96_000, 192_000].map(|hz| (hz, 4999, "-o 0"));
+        let rich = [(48_000, 4719, "-o 8"), (44_100, 4343, "-o 8")];
+        for (hz, pitch_hz, overtones) in sines.into_iter().chain(rich) {
+            let cli = format!("tmbr -p {pitch_hz} {overtones} -v 1 -d 1.1 --drive 20 --mono");
+            let args = Args::parse_from(cli.split_whitespace());
+            let samples = left(Tone::new(args.options, rate(hz)).unwrap());
+            let samples = &samples[hz as usize / 20..][..hz as usize];
+            let pitch = level(samples, f64::from(pitch_hz));
+            for harmonic in 5..=45 {
+                let alias = (pitch_hz * harmonic) % hz;
+                let alias = f64::from(alias.min(hz - alias));
+                let wanted = (alias / f64::from(pitch_hz)).fract() == 0.0;
+                if !wanted && (20.0..20_000.0).contains(&alias) {
+                    let level = level(samples, alias);
+                    assert!(level < 0.001 * pitch, "{hz}, {harmonic}: {}", level / pitch);
+                }
+            }
+        }
+    }
+
+    /// The sides are driven separately, and the noise goes through the drive too, which raises its
+    /// average level. That is checked at a rate without the filter, which would turn it down again.
+    #[test]
+    fn drive_keeps_the_sides_and_includes_noise() {
+        let both = sides("-p 220,331 -o 0 --pitch-spread 1 --drive 3", "");
+        assert!(level(&both[0], 220.0) > 3.0 * level(&both[1], 220.0));
+        assert!(level(&both[1], 331.0) > 3.0 * level(&both[0], 331.0));
+        let level = |cli: &str| {
+            let args = Args::parse_from(format!("tmbr -d 0.5 -v 1 {cli}").split_whitespace());
+            let noise = left(Tone::new(args.options, rate(192_000)).unwrap());
+            (noise.iter().map(|s| s * s).sum::<f64>() / noise.len() as f64).sqrt()
+        };
+        assert!(level("--noise 1 --drive 20") > 1.1 * level("--noise 1"));
+    }
+
+    /// The filters come after the drive, so they remove what it added. It counts as work, less at high
+    /// rates, where the curve needs fewer samples between those of the device.
+    #[test]
+    fn cutoff_tames_the_drive() {
+        let [open, _] = sides("-p 1000 -o 0 --drive 10", "");
+        let [tamed, _] = sides("-p 1000 -o 0 --drive 10 --cutoff 1000", "");
+        assert!(level(&tamed, 5000.0) < 0.1 * level(&open, 5000.0));
+        for (hz, sines) in [(44_100, 33), (48_000, 33), (96_000, 17), (192_000, 9)] {
+            let args = Args::parse_from(["tmbr", "-o", "0", "--drive", "1"]);
+            assert_eq!(Tone::new(args.options, rate(hz)).unwrap().sines(), sines);
+        }
+    }
+
     /// Returns one second of a sound, starting after 1 second so that the filter has settled.
     fn settled(cli: &str) -> Vec<f64> {
         let samples = left(tone(&format!("{cli} --mono -d 2.1"), "cutoff = 2000").unwrap());
@@ -1482,6 +1583,9 @@ mod tests {
             "--unison-spread NaN",
             "--noise 1.1",
             "--noise NaN",
+            "--drive=-1",
+            "--drive 20.1",
+            "--drive NaN",
             "--low-cut 19",
             "--low-cut 24000",
             "--cutoff 19",

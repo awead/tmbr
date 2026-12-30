@@ -20,6 +20,7 @@ Plays one or more pitches, each with its harmonic overtone series, in stereo or 
     tmbr -p 55 -o 100 --cutoff 3000 --cutoff-end 150 --resonance 4 -d 1  # synth "wow"
     tmbr -p 55 -o 100 --cutoff 500 --cutoff-wobble 2 --resonance 4  # wobbling bass
     tmbr --noise 1 --low-cut 7000 --decay 0.15 -d 0.2  # hi-hat from noise
+    tmbr -p 110,164.81,220 --drive 6 --cutoff 3500     # power chord through an overdriven amplifier
     tmbr -p 220,277.18,329.63 --pitch-spread 1         # notes spread from left to right
     tmbr -p 220 -o 20 --unison 5 --detune 12           # five copies, slightly out of tune, for a thick sound
     tmbr -p 220 -o 20 --mono                           # same sound left and right
