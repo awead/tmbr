@@ -22,6 +22,7 @@ Tests make no sound and need no audio device. Running the binary plays through t
 - `Options::merge` combines the command line with the file. `Tone::new` validates the options and builds the sound from the synthesis modules, which apply defaults to their own options and validate them:
   - `src/sound/additive.rs`: `Series` computes the partials of each pitch.
   - `src/sound/fm.rs`: `Fm` gives each partial a modulator, which shifts its phase.
+  - `src/sound/movement.rs`: `Movement` moves the pitch of all partials and modulators together, for vibrato and glides, and the loudness, for tremolo.
   - `src/sound/noise.rs`: `Noise` is added to the sum of all partials.
   - `src/sound/subtractive.rs`: `Filter` is a low-pass or high-pass filter on that sum, so it works on any input wave. The low-pass cutoff can glide.
   - `src/sound/stereo.rs`: `Stereo` places each partial between left and right.
@@ -57,6 +58,8 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 - Document every function, type, constant and field with `///`, including private ones, test helpers and the tests themselves, however clear their names are. `cargo test` fails if a function has none; check the rest yourself. Don't use inline `//` comments: put the explanation in the documentation, or move the step into a small documented function.
 - The doc comments on `Args`, and on the fields of `Args` and `Options`, are the `--help` text, so write them for users. Leave the `Harmonics` variants undocumented, as clap would print that too.
 
+- Never change the files in `sounds/`, or how they sound: people go back to them. A new option is off by default, and is shown in a recipe or a new sound. `built_in_sounds_never_change` checks both.
+- The pitch only moves through `Tone::ahead`, which shifts the time of every partial and modulator. Divide the frequency limit by `Movement::highest`, or partials alias at the top of the movement.
 - A new option needs: an `Option<T>` field in `Options`, its merge in `Options::merge`, its default and validation in `Tone::new` or the synthesis module that uses it, the default in its doc comment (that is the `--help` text), and the docs above.
 - Keep fields in `Options` as `Option`. A clap `default_value` would always override the config file.
 - Overtone count excludes the fundamental: `overtones = 8` means harmonics 1 to 9, or 1, 3, ... 17 with `harmonics = "odd"`.

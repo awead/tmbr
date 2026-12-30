@@ -19,6 +19,12 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`fm-ratio`](#fm-ratio) | | 1 | Which overtones FM adds |
 | [`fm-depth`](#fm-depth) | | 0 | How strong the FM is |
 | [`fm-decay`](#fm-decay) | | 0 | How the FM fades away |
+| [`vibrato`](#vibrato) | | 0 | How far the pitch swings |
+| [`vibrato-rate`](#vibrato-rate) | | 5 | How fast the pitch swings |
+| [`tremolo`](#tremolo) | | 0 | How far the loudness swings |
+| [`tremolo-rate`](#tremolo-rate) | | 5 | How fast the loudness swings |
+| [`pitch-start`](#pitch-start) | | 0 | Where the pitch glides from |
+| [`pitch-time`](#pitch-time) | | 0.1 | How long that glide takes |
 | [`noise`](#noise) | | 0 | How much of the sound is hiss |
 | [`low-cut`](#low-cut) | | 0 | Filters out low frequencies |
 | [`cutoff`](#cutoff) | | 0 | Filters out high frequencies |
@@ -243,6 +249,77 @@ Any value of 0 or more works, and it can be combined with every other setting. I
 - Most of the change comes early: the depth halves every tenth of this time.
 - It changes only the brightness. [`decay`](#decay) fades the loudness, and with `-o 0` it does not make the sound mellower, so ringing sounds usually need both.
 - Without `decay`, the sound settles into the plain partials and holds there. With `-o 0` that is a pure sine.
+
+## vibrato
+
+Swings the pitch up and down, as singers, violinists and flutists do. The value is how far it goes each way, in cents, which are hundredths of a semitone. 0 keeps the pitch steady.
+
+| Vibrato | Character |
+|---|---|
+| 5 to 10 | Alive, but hardly noticed |
+| 20 to 40 | A singer or a violin |
+| 100 | A semitone each way: wobbly |
+| 1200 | An octave each way: a siren |
+
+    tmbr -p 440 -o 12 -a 0.2 --vibrato 25 -d 3                      # violin-like
+    tmbr -p 440 -o 0 --vibrato 1200 --vibrato-rate 0.5 -d 4         # siren
+
+Any value from 0 to 1200 works, and it can be combined with every other setting.
+
+- Everything with a pitch moves together: all pitches, their overtones and FM, equally left and right. [`noise`](#noise) and the filters stay where they are.
+- It starts on the pitch, going up first, at the beginning of every note. There is no delay before it sets in.
+- Overtones that would go above the upper limit at the top of the swing are left out for the whole sound. The highest [`pitches`](#pitches) you can use are lower for the same reason.
+
+## vibrato-rate
+
+How many times per second the [`vibrato`](#vibrato) swings up and down. It does nothing until `vibrato` is above 0.
+
+    tmbr -p 440 -o 12 --vibrato 30 --vibrato-rate 3 -d 3     # slow and heavy
+    tmbr -p 440 -o 12 --vibrato 30 --vibrato-rate 7 -d 3     # nervous
+
+Any value above 0 and up to 20 works. Between about 4 and 7 sounds natural. It counts seconds and not beats, so it doesn't follow the tempo of a groove.
+
+## tremolo
+
+Swings the loudness down and back up. The value is the share it takes away at the quietest moment: 0 is steady, 0.5 goes down to half and 1 to silence.
+
+    tmbr -p 220 -o 0 --fm-depth 2 --decay 4 --tremolo 0.4 -d 4                # electric piano
+    tmbr -p 220,277.18,329.63 -o 12 --tremolo 1 --tremolo-rate 8 -d 3         # chopped
+
+Any value from 0 to 1 works, and it can be combined with every other setting.
+
+- It starts at full loudness and never goes above [`volume`](#volume), so the sound is quieter on average.
+- It moves the finished sound, with its [`noise`](#noise), equally left and right.
+
+## tremolo-rate
+
+How many times per second the [`tremolo`](#tremolo) swings down and back. It does nothing until `tremolo` is above 0.
+
+    tmbr -p 220 -o 12 --tremolo 0.6 --tremolo-rate 2 -d 4     # slow pulse
+
+Any value above 0 and up to 20 works. It counts seconds and not beats. For 4 swings in a beat at 90 beats per minute, use 90 / 60 × 4 = 6.
+
+## pitch-start
+
+Starts the sound this many semitones above its pitch, or below it if the value is negative, and glides to the pitch in [`pitch-time`](#pitch-time). 12 is an octave. 0 means no glide.
+
+    tmbr -p 50 -o 0 --pitch-start 30 --pitch-time 0.06 --decay 0.4 -d 0.4 --mono    # punchy kick
+    tmbr -p 220 -o 12 --pitch-start -2 -d 2                                         # slides up into the note
+    tmbr -p 100 -o 20 --pitch-start 48 --pitch-time 0.3 -d 0.3                      # laser
+
+Any value from -48 to 48 works, and it can be combined with every other setting. In a config file, write `pitch-start = -2`.
+
+- Everything with a pitch glides together, as with [`vibrato`](#vibrato), and [`noise`](#noise) doesn't.
+- Avoid high values for sounds that need many overtones: those that start above the upper limit are left out for the whole sound. At 24, only what ends up below 6000 Hz is left. The highest [`pitches`](#pitches) you can use are lower for the same reason.
+- In a groove, every note starts with its own glide. It doesn't slide from the note before.
+
+## pitch-time
+
+Seconds the glide from [`pitch-start`](#pitch-start) takes. Then the pitch stays where it is. It does nothing while `pitch-start` is 0.
+
+    tmbr -p 110 -o 20 --pitch-start 12 --pitch-time 1.5 -d 3     # long fall
+
+Any value above 0 works. The glide covers equal musical intervals in equal times. If it takes longer than [`duration`](#duration), the sound ends before it reaches the pitch.
 
 ## noise
 

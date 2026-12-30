@@ -10,7 +10,8 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 4. **Fine tune** with `levels` when the formula is not close enough.
 5. **Or let FM make the overtones.** Use `-o 0` with `fm-ratio` and `fm-depth` for electric and metallic sounds, and `fm-decay` to mellow them as they ring.
 6. **Too bright or too plain?** Add `cutoff` to take the top off any sound, `low-cut` to take the bottom off, `resonance` to make it nasal, and `cutoff-end` to make it move.
-7. **Wide or narrow?** Sounds are stereo. Raise `overtone-spread` for a wider note and `pitch-spread` for a wider chord, or use `mono` for none of it.
+7. **Too stiff?** Add `vibrato` or `tremolo` to a steady sound, and `pitch-start` to let a note slide or a drum punch.
+8. **Wide or narrow?** Sounds are stereo. Raise `overtone-spread` for a wider note and `pitch-spread` for a wider chord, or use `mono` for none of it.
 
 ## Basic waves
 
@@ -88,6 +89,18 @@ Move the filter with `cutoff-end` and the sound changes as it plays:
     tmbr -p 110 -o 0 --fm-depth 5 --cutoff 200 --cutoff-end 3000 --cutoff-time 0.3 --resonance 2 -d 2     # FM "wah"
 
 Filtering makes these quieter than unfiltered sounds, so raise `volume` if needed.
+
+## Moving sounds
+
+`vibrato` moves the pitch, `tremolo` the loudness, and `pitch-start` lets a note glide into place.
+
+    tmbr -p 523.25 -l 1,0.3,0.1,0.03 --noise 0.05 -a 0.1 --release 0.15 --vibrato 15 --tremolo 0.15 -d 3    # flute with vibrato
+    tmbr -p 392 -o 30 -a 0.2 --release 0.3 --cutoff 4000 --vibrato 25 --vibrato-rate 5.5 -d 3               # violin
+    tmbr -p 440 -o 2 -r 2 -a 0.1 --release 0.2 --vibrato 60 --pitch-start -5 --pitch-time 0.4 -d 3          # theremin
+    tmbr -p 220 -o 0 --fm-depth 2 --fm-decay 3 --decay 4 --tremolo 0.4 -d 4                                 # electric piano with tremolo
+    tmbr -p 50 -o 0 --pitch-start 30 --pitch-time 0.06 --decay 0.4 -d 0.4 --mono                            # punchy kick
+    tmbr -p 110 --ratios 1,1.59,2.14 --pitch-start 7 --pitch-time 0.15 --decay 0.5 -d 0.5                   # tom
+    tmbr -p 100 -o 20 --pitch-start 48 --pitch-time 0.3 -d 0.3                                              # laser
 
 ## Noise and percussion
 

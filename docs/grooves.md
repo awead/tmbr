@@ -129,6 +129,7 @@ Drums don't follow the harmony, so their layers need `follow = "none"` and a `pi
     pitch = 55
 
 - A lower `pitch` makes a kick or snare sound bigger.
+- For a punchier kick, add `settings.pitch-start = 24` and `settings.pitch-time = 0.05`.
 - For an open hi-hat, set `settings.decay = 0.8` and give it longer notes.
 - To make a snare softer, lower `settings.noise` or `settings.cutoff`.
 
@@ -147,4 +148,4 @@ In a session, a layer keeps its sound as it was when you set it. After changing 
 
 ## Limits
 
-About 1000 sine waves can sound at once on a device at 48000 Hz, 500 at 96000 Hz and 250 at 192000 Hz. Every overtone is one, FM doubles that, each note's noise counts as one more, its `cutoff` and `low-cut` as three each, and notes that are still fading count too. A groove that could go above the limit is refused before it plays, and so is a change in a session.
+About 1000 sine waves can sound at once on a device at 48000 Hz, 500 at 96000 Hz and 250 at 192000 Hz. Every overtone is one, FM doubles that, each note's noise counts as one more, its `cutoff` and `low-cut` as three each, `vibrato`, `tremolo` and `pitch-start` together as three, and notes that are still fading count too. A groove that could go above the limit is refused before it plays, and so is a change in a session.
