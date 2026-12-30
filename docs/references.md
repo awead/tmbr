@@ -55,6 +55,7 @@ The web pages behind the facts and formulas in `tmbr`, and where each is used. E
 - **The session's window:** the `stty` options and the codes that clear the terminal are from general knowledge, and were tried on macOS.
 - **MIDI:** a note with a velocity of 0 counts as released is general knowledge. That macOS needs a run loop to find pedals plugged in later was measured.
 - **Vibrato and tremolo:** which depths and rates sound natural is from general knowledge.
+- **Unison:** how often copies pulse, how loud they are on average, and that no overtone starts silent with the points in `STARTS` in `src/sound/unison.rs` are calculated. What the numbers of copies and the amounts of detuning sound like, and that a 12-string guitar has its top two pairs in unison and the others an octave apart, are from general knowledge.
 - **Filter:** how much a band leaves at each frequency is calculated from the filter's formula. That a voice on the telephone or a small radio has only a band of frequencies, that a vowel has several resonances, and which wobbles suit which sounds are from general knowledge.
 - **Sustain:** that synthesizers usually call the fall "decay" and the held level "sustain" is from general knowledge.
 - **Common conventions**, not looked up: hearing starts at about 20 Hz, and a sound has died away at -60 dB.

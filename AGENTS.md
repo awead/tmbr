@@ -22,6 +22,7 @@ Tests make no sound and need no audio device. Running the binary plays through t
 - `Options::merge` combines the command line with the file. `Tone::new` validates the options and builds the sound from the synthesis modules, which apply defaults to their own options and validate them:
   - `src/sound/additive.rs`: `Series` computes the partials of each pitch.
   - `src/sound/fm.rs`: `Fm` gives each partial a modulator, which shifts its phase.
+  - `src/sound/unison.rs`: `Unison` makes several copies of each pitch, slightly out of tune.
   - `src/sound/movement.rs`: `Movement` moves the pitch of all partials and modulators together, for vibrato and glides, and the loudness, for tremolo.
   - `src/sound/noise.rs`: `Noise` is added to the sum of all partials.
   - `src/sound/subtractive.rs`: `Filter` is a low-pass, band-pass or high-pass filter on that sum, so it works on any input wave. The cutoff of the first two can glide and wobble.
@@ -59,13 +60,13 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 - The doc comments on `Args`, and on the fields of `Args` and `Options`, are the `--help` text, so write them for users. Leave the `Harmonics` and `CutoffType` variants undocumented, as clap would print that too.
 
 - Never change the files in `sounds/`, or how they sound: people go back to them. A new option is off by default, and is shown in a recipe or a new sound. `built_in_sounds_never_change` checks both.
-- The pitch only moves through `Tone::ahead`, which shifts the time of every partial and modulator. Divide the frequency limit by `Movement::highest`, or partials alias at the top of the movement.
+- The pitch only moves through `Tone::ahead`, which shifts the time of every partial and modulator. Divide the frequency limit by `Movement::highest`, and for the overtones also by `Unison::highest`, or partials alias at the top of the movement.
 - A new option needs: an `Option<T>` field in `Options`, its merge in `Options::merge`, its default and validation in `Tone::new` or the synthesis module that uses it, the default in its doc comment (that is the `--help` text), and the docs above.
 - Keep fields in `Options` as `Option`. A clap `default_value` would always override the config file.
 - Overtone count excludes the fundamental: `overtones = 8` means harmonics 1 to 9, or 1, 3, ... 17 with `harmonics = "odd"`.
 - `levels` replaces `overtones` and `rolloff`; `ratios` replaces `overtones`, `harmonics` and `inharmonicity`. Setting both in one place is an error; across the two, the command line wins.
 - Partial amplitudes, times their gains, plus the level of the noise must sum to `volume` in the louder channel, so the mix can never clip. Resonance can exceed that, so `Filter` turns both channels down together to fit.
-- Stereo differs only in loudness, never in pitch or timing: detuning would make pure chords flutter, and delays cancel out when mixed to mono.
+- Stereo differs only in loudness, never in timing, because delays cancel out when mixed to mono. It differs in pitch only if an option asks for it that is off by default, as `unison-spread` does: detuning makes pure chords flutter.
 - `Tone` always generates two channels; mono makes them equal. A device with one channel must get mono, because rodio drops the right channel.
 - Apply the envelope after the filter, or its ringing ends in a click.
 - FM depth is limited per partial so that sidebands above the frequency limit stay below -60 dB; otherwise they alias.

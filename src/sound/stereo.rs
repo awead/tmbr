@@ -1,7 +1,8 @@
 //! Stereo: places every partial between the left and right speakers.
 //!
-//! Only loudness differs between the two sides, never pitch or timing, so chords stay in tune and
-//! nothing cancels out if the two are mixed together again.
+//! Only loudness differs between the two sides, never timing, so nothing cancels out if the two are
+//! mixed together again. The pitch is also the same on both, so chords stay in tune, unless
+//! `unison-spread` asks for a wider sound.
 
 use super::Options;
 
@@ -13,6 +14,8 @@ pub struct Stereo {
     pitch_spread: f64,
     /// How far overtones are from their pitch.
     overtone_spread: f64,
+    /// How far apart the copies of a pitch are.
+    unison_spread: f64,
     /// Total level of the overtones moved right so far, minus that of those moved left.
     balance: f64,
 }
@@ -32,10 +35,15 @@ impl Stereo {
         if !(0.0..=1.0).contains(&overtone_spread) {
             return Err("overtone-spread must be between 0.0 and 1.0".into());
         }
+        let unison_spread = options.unison_spread.unwrap_or(0.0);
+        if !(0.0..=1.0).contains(&unison_spread) {
+            return Err("unison-spread must be between 0.0 and 1.0".into());
+        }
         let width = if options.mono == Some(true) { 0.0 } else { 1.0 };
         Ok(Self {
             pitch_spread: width * pitch_spread,
             overtone_spread: width * overtone_spread,
+            unison_spread: width * unison_spread,
             balance: 0.0,
         })
     }
@@ -54,6 +62,12 @@ impl Stereo {
         let side = if self.balance > 0.0 { -1.0 } else { 1.0 };
         self.balance += side * level;
         (pitch_place + side * self.overtone_spread).clamp(-1.0, 1.0)
+    }
+
+    /// Returns the place of a copy of a partial, given where the partial is and where the copy is
+    /// among the others, from -1 to 1.
+    pub fn copy_place(&self, partial_place: f64, copy: f64) -> f64 {
+        (partial_place + copy * self.unison_spread).clamp(-1.0, 1.0)
     }
 }
 
