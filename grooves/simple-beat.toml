@@ -1,0 +1,24 @@
+# A plain beat with the built-in drums: kick, snare and hi-hat.
+tempo = 90
+key = "C major"
+
+[layers.kick]
+sound = "kick"
+pattern = "1 ~ ~ 1 1 ~ ~ ~"
+follow = "none"
+pitch = 55
+level = 0.5
+
+[layers.snare]
+sound = "snare"
+pattern = "~ 1 ~ 1"
+follow = "none"
+pitch = 180
+level = 0.35
+
+[layers.hi-hat]
+sound = "hi-hat"
+pattern = "1 1 1 1 1 1 1 1"
+follow = "none"
+pitch = 1000
+level = 0.15

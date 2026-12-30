@@ -15,11 +15,12 @@ Plays one or more pitches, each with its harmonic overtone series, in stereo or 
     tmbr -p 220 -o 0 --fm-ratio 1.4 --fm-depth 4 --fm-decay 6 --decay 6 -d 6  # FM bell
     tmbr -p 110 -o 60 --cutoff 800 --resonance 5       # filtered, like a classic synthesizer
     tmbr -p 55 -o 100 --cutoff 3000 --cutoff-end 150 --resonance 4 -d 1  # synth "wow"
+    tmbr --noise 1 --low-cut 7000 --decay 0.15 -d 0.2  # hi-hat from noise
     tmbr -p 220,277.18,329.63 --pitch-spread 1         # notes spread from left to right
     tmbr -p 220 -o 20 --mono                           # same sound left and right
     tmbr --config chord.toml --volume 0.5              # options override the file
 
-See [Settings](docs/settings.md) for every option in detail and [Sounds](docs/sounds.md) for recipes: strings, bells, organs, drums and more. [References](docs/references.md) lists the web sources behind them.
+See [Settings](docs/settings.md) for every option in detail and [Sounds](docs/sounds.md) for recipes: strings, bells, organs, drums, wind and more. [References](docs/references.md) lists the web sources behind them.
 
 To play over a looping chord progression, use a [groove](docs/grooves.md): a file with a tempo, a key, chords and layers.
 

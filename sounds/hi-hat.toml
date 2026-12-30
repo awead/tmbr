@@ -1,0 +1,4 @@
+noise = 1
+decay = 0.15
+low-cut = 7000
+release = 0.03

@@ -19,6 +19,8 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`fm-ratio`](#fm-ratio) | | 1 | Which overtones FM adds |
 | [`fm-depth`](#fm-depth) | | 0 | How strong the FM is |
 | [`fm-decay`](#fm-decay) | | 0 | How the FM fades away |
+| [`noise`](#noise) | | 0 | How much of the sound is hiss |
+| [`low-cut`](#low-cut) | | 0 | Filters out low frequencies |
 | [`cutoff`](#cutoff) | | 0 | Filters out high frequencies |
 | [`resonance`](#resonance) | | 0.7 | How much the filter boosts its cutoff |
 | [`cutoff-end`](#cutoff-end) | | | Where the filter glides to |
@@ -241,6 +243,47 @@ Any value of 0 or more works, and it can be combined with every other setting. I
 - It changes only the brightness. [`decay`](#decay) fades the loudness, and with `-o 0` it does not make the sound mellower, so ringing sounds usually need both.
 - Without `decay`, the sound settles into the plain partials and holds there. With `-o 0` that is a pure sine.
 
+## noise
+
+Adds white noise: a steady hiss without a pitch, with every frequency in it. Drums, breath and wind need it, because sine waves alone can't make them. The value is the share of the [`volume`](#volume) that is noise, and the pitches and their overtones get the rest.
+
+| Value | Character |
+|---|---|
+| 0 | No noise |
+| 0.05 to 0.2 | A breath or a beater on top of the note |
+| 0.5 | Half note, half hiss, like a snare drum |
+| 1 | Only noise; the pitches aren't heard |
+
+    tmbr -p 440 -o 3 --noise 0.1                                       # breathy
+    tmbr -p 180 --noise 0.5 --decay 0.35 -d 0.4                        # drum with a rattle
+    tmbr --noise 1 --cutoff 600 --resonance 4 -a 1 --release 1 -d 4    # wind
+
+Any value from 0 to 1 works, and it can be combined with every other setting.
+
+- White noise is mostly high and harsh. Shape it with [`cutoff`](#cutoff) and [`low-cut`](#low-cut).
+- [`decay`](#decay) fades the noise as fast as the pitch itself, and FM doesn't change it.
+- It is the same left and right, so it is always in the center.
+- Every sound gets different noise, so two drum hits are never exactly the same.
+- With a value of 1, `pitches` must still be valid, but it makes no difference.
+- On devices that run at 96000 Hz or more, part of the noise is too high to hear, so it seems quieter.
+
+## low-cut
+
+Puts the whole sound through a high-pass filter, the opposite of [`cutoff`](#cutoff): it keeps what is above this frequency and increasingly removes what is below it. It makes sounds thin and crisp, and clears the way for a bass. 0 means no filter.
+
+    tmbr --noise 1 --low-cut 7000 --decay 0.15 -d 0.2    # hi-hat
+    tmbr -p 110 -o 40 --low-cut 800                      # thin, like a small radio
+
+| A quarter of the low-cut | Half | The low-cut | Twice |
+|---|---|---|---|
+| 6% | 24% | 70% | 97% |
+
+The value is in Hz: 0, or from 20 to below the same upper limit as [`pitches`](#pitches). It can be combined with every other setting. Together with a higher `cutoff`, only the range between the two is left.
+
+- It never moves, and [`resonance`](#resonance) and `cutoff-end` only affect `cutoff`.
+- Avoid a `low-cut` far above everything in the sound, or above the `cutoff`: next to nothing is left.
+- Filtered sounds are quieter. Raise `volume` to make up for it.
+
 ## cutoff
 
 Subtractive synthesis starts with a rich sound and takes frequencies away. This puts the whole sound, with all its pitches, overtones and FM, through a low-pass filter, which keeps what is below the cutoff and increasingly removes what is above it. 0 means no filter.
@@ -257,7 +300,7 @@ How much is left at each frequency, with the default [`resonance`](#resonance):
 
 The value is in Hz: 0, or from 20 to below the same upper limit as [`pitches`](#pitches). It can be combined with every other setting.
 
-- The filter can only remove what is there, so give it plenty of overtones or FM. With few overtones it does little.
+- The filter can only remove what is there, so give it plenty of overtones, FM or [`noise`](#noise). With few overtones it does little.
 - It stays at the same frequency whatever the pitch, so high notes lose more overtones than low ones.
 - It also stays the same for the whole sound unless you set [`cutoff-end`](#cutoff-end).
 - Avoid cutoffs far below the pitch: the filter then removes nearly everything, and the sound is very quiet.

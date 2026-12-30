@@ -32,8 +32,9 @@ The web pages behind the facts and formulas in `tmbr`, and where each is used. E
 | [Bessel functions and sideband strength](https://cmtext.com/synthesis/chapter4_fm5.php) | How loud FM's sidebands are | `src/fm.rs` |
 | [FM tutorial](https://www.sfu.ca/sonic-studio-webdav/cmns/Handbook5/handbook/fmtut.html) | A modulator at a whole multiple of the pitch sounds harmonic | `fm-ratio` in [Settings](settings.md#fm-ratio) |
 | [DLMF 10.14](https://dlmf.nist.gov/10.14) and [5.6](https://dlmf.nist.gov/5.6) | The limits on Bessel functions and factorials that keep FM from aliasing | `max_depth` in `src/fm.rs` |
-| [Andrew Simper's paper on the state variable filter (PDF)](https://cytomic.com/files/dsp/SvfLinearTrapOptimised2.pdf) | The low-pass filter's structure, and damping as 1 / resonance | `src/subtractive.rs` |
+| [Andrew Simper's paper on the state variable filter (PDF)](https://cytomic.com/files/dsp/SvfLinearTrapOptimised2.pdf) | The structure of the low-pass and high-pass filter, and damping as 1 / resonance | `src/subtractive.rs` |
 | [Simper's post to the music-dsp list](https://mail-archive.com/music-dsp@music.columbia.edu/msg02431.html) | The filter's cutoff formula, tan(π × cutoff / sample rate) | `Filter::step` in `src/subtractive.rs` |
+| [SplitMix64](https://prng.di.unimi.it/splitmix64.c) | The random numbers for noise. The code is in the public domain | `Noise::sample` in `src/noise.rs` |
 | [Loudness concepts and panning laws](https://www.cs.cmu.edu/~music/icm-online/readings/panlaws/) | Equal loudness wherever a sound is placed | `gains` in `src/stereo.rs` |
 
 ## MIDI

@@ -6,6 +6,7 @@ mod fm;
 mod library;
 mod midi;
 mod music;
+mod noise;
 mod notation;
 mod session;
 mod sound;

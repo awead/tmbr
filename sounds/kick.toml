@@ -1,0 +1,10 @@
+levels = [1, 0.4, 0.25]
+ratios = [1, 1.59, 2.14]
+fm-ratio = 1
+fm-depth = 3
+fm-decay = 0.15
+noise = 0.08
+decay = 0.4
+cutoff = 3000
+release = 0.05
+mono = true

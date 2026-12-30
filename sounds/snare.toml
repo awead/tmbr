@@ -1,0 +1,7 @@
+ratios = [1, 1.59, 2.14, 2.3, 2.65, 2.92]
+noise = 0.5
+decay = 0.35
+low-cut = 120
+cutoff = 8000
+release = 0.05
+mono = true
