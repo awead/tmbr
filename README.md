@@ -12,6 +12,7 @@ Plays one or more pitches, each with its harmonic overtone series, in stereo or 
     tmbr -p 440 --ratios 0.5,1,1.2,1.5,2,3,4           # bell-like
     tmbr -p 220 -o 12 --decay 3 -d 3                   # rings out like a plucked string
     tmbr -p 220 -o 20 --attack 0.5 --release 0.5 -d 3  # like a bowed string
+    tmbr -p 220 -o 20 --sustain 0.3 -d 2               # strong start, then holds quieter
     tmbr -p 220 -o 0 --fm-ratio 1.4 --fm-depth 4 --fm-decay 6 --decay 6 -d 6  # FM bell
     tmbr -p 440 -o 12 --attack 0.2 --vibrato 25 -d 3   # like a violin with vibrato
     tmbr -p 50 -o 0 --pitch-start 30 --decay 0.4       # drum whose pitch drops

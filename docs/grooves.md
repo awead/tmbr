@@ -116,7 +116,7 @@ Patterns of different lengths drift against each other, which suits ambient musi
 
 A note's `release` comes after its length in the pattern, so chords can overlap. That is why the pad flows from one chord into the next. In a single sound, `release` is part of the duration instead.
 
-`attack` is part of the note's length. `warm-pad` takes 2 seconds to swell, so give it notes of at least that long. A sound with `decay` still stops at the end of its note, so add `release` to let short notes ring. Without `cutoff-time`, a filter glide to `cutoff-end` lasts through the release too, so set it if the filter moves too slowly.
+`attack` is part of the note's length. `warm-pad` takes 2 seconds to swell, so give it notes of at least that long. With `sustain`, the fall to that level goes on through the release too. A note gets there if its length and `release` together are longer than the `attack` and `sustain-time`, so with a short release, short notes stay louder than long ones. A sound with `decay` still stops at the end of its note, so add `release` to let short notes ring. Without `cutoff-time`, a filter glide to `cutoff-end` lasts through the release too, so set it if the filter moves too slowly.
 
 ### Percussion
 

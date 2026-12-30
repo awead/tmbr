@@ -4,7 +4,7 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 
 ## How to shape a sound
 
-1. **Steady or ringing?** Leave `decay` off for organ and wind sounds. Set it for anything plucked or struck. Add `attack` for a soft start and `release` for a soft end, as in wind and bowed sounds.
+1. **Steady or ringing?** Leave `decay` off for organ and wind sounds. Set it for anything plucked or struck. Add `attack` for a soft start and `release` for a soft end, as in wind and bowed sounds. Add `sustain` for a strong start that settles into a quieter note, as in brass and synthesizers.
 2. **Which partials?** Strings and pipes use the normal series. Hollow sounds use `--harmonics odd`. Bells, bars and drums need `ratios`.
 3. **How bright?** Raise `overtones` or lower `rolloff` for brighter, the reverse for softer.
 4. **Fine tune** with `levels` when the formula is not close enough.
@@ -89,6 +89,19 @@ Move the filter with `cutoff-end` and the sound changes as it plays:
     tmbr -p 110 -o 0 --fm-depth 5 --cutoff 200 --cutoff-end 3000 --cutoff-time 0.3 --resonance 2 -d 2     # FM "wah"
 
 Filtering makes these quieter than unfiltered sounds, so raise `volume` if needed.
+
+## Sounds that settle
+
+`sustain` lets a note start at full volume and then hold at a lower level, which it reaches in `sustain-time`.
+
+    tmbr -p 233.08,293.66,349.23 -o 25 -r 0.7 -a 0.03 --sustain 0.4 --sustain-time 0.15 --release 0.1 -d 0.8                # brass stab
+    tmbr -p 261.63 --ratios 0.5,1,2,3,4,8 -l 0.6,1,0.7,0.4,0.4,0.2 --sustain 0.5 --sustain-time 0.08 -d 2                   # percussive organ
+    tmbr -p 55 -o 100 --cutoff 2000 --cutoff-end 300 --cutoff-time 0.25 --resonance 3 --sustain 0.5 --sustain-time 0.25 --release 0.1 -d 1     # synth bass that holds
+    tmbr -p 440 -o 40 --cutoff 5000 --resonance 2 -a 0.02 --sustain 0.6 --sustain-time 0.3 --release 0.2 --vibrato 15 -d 2  # synth lead
+    tmbr -p 220 -o 20 --sustain 0 --sustain-time 0.4 -d 0.5                                                                 # synth pluck that stays bright
+
+- The synth bass closes its filter while it falls, so it gets darker and quieter together, and then holds.
+- The pluck keeps all its overtones until the end, because they fade together. With `decay` the high ones would go first, as on a real string.
 
 ## Moving sounds
 

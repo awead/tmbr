@@ -15,6 +15,8 @@ Every setting works as a command line option and as a key in a TOML config file,
 | [`ratios`](#ratios) | | | Your own frequency for each overtone |
 | [`decay`](#decay) | | 0 | How the sound rings out |
 | [`attack`](#attack) | `-a` | 0 | How slowly the sound swells in |
+| [`sustain`](#sustain) | | 1 | The level the sound falls to and holds |
+| [`sustain-time`](#sustain-time) | | 0.2 | How long that fall takes |
 | [`release`](#release) | | 0 | How slowly the sound fades out |
 | [`fm-ratio`](#fm-ratio) | | 1 | Which overtones FM adds |
 | [`fm-depth`](#fm-depth) | | 0 | How strong the FM is |
@@ -171,7 +173,7 @@ The exact frequency of each partial as a multiple of the pitch, replacing `overt
 
 ## decay
 
-Seconds for the fundamental to ring out to silence (-60 dB, a thousandth of its starting level). 0 means a steady tone.
+Seconds for the fundamental to ring out to silence (-60 dB, a thousandth of its starting level). 0 means it doesn't ring out.
 
     tmbr -p 220 -o 12 --decay 0.5 -d 0.5    # short pluck
     tmbr -p 220 -o 12 --decay 5 -d 5        # long ring
@@ -179,6 +181,8 @@ Seconds for the fundamental to ring out to silence (-60 dB, a thousandth of its 
 Higher partials fade faster: one at *n* times the pitch takes 1/*n* as long. With a decay of 4, harmonic 2 takes 2 seconds and harmonic 4 takes 1, so the sound starts bright and mellows. A partial at ratio 0.5 takes 8.
 
 Decay does not change the length of the sound. Set [`duration`](#duration) at least as long to hear the whole ring, or longer if you use ratios below 1.
+
+To let a sound fall to a level and hold there, use [`sustain`](#sustain). With both, the two multiply, so the sound still dies away.
 
 ## attack
 
@@ -192,6 +196,35 @@ Any value of 0 or more works, and it can be combined with every other setting. A
 
 - The attack is part of [`duration`](#duration), not added to it. If it is longer, the sound stops before reaching full volume.
 - [`decay`](#decay) starts at the same moment, not after the attack. With both, the sound swells and then dies away, and never quite reaches full volume.
+- After the attack the sound stays at full volume, unless `decay` or [`sustain`](#sustain) makes it fall.
+
+## sustain
+
+The level the sound falls to after the [`attack`](#attack) and then holds until the [`release`](#release), as a share of the full [`volume`](#volume). It gives a note a strong start and a quieter body. 1 means no fall, and 0 falls to silence.
+
+    tmbr -p 220 -o 20 --sustain 0.3 -d 2                          # strong start, quiet body
+    tmbr -p 220 -o 20 -a 0.1 --sustain 0.6 --release 0.3 -d 2     # swells, settles, fades away
+    tmbr -p 220 -o 20 --sustain 0 -d 0.5                          # short and bright, then silence
+
+Any value from 0 to 1 works, and it can be combined with every other setting. [`sustain-time`](#sustain-time) sets how long the fall takes.
+
+- The fall starts when the attack ends, or after the 10 ms fade that prevents a click if there is no attack.
+- It moves the finished sound, with its overtones, FM and [`noise`](#noise), equally left and right. With [`decay`](#decay), higher partials fade first and the sound never holds.
+- Synthesizers usually call the time of this fall "decay" and its level "sustain". In `tmbr`, `decay` is the ringing out of a string or a bell.
+- The sound never goes above `volume`, and nothing is turned up to make up for the fall. Avoid low values for notes that should be heard for their whole length, or raise `volume`.
+
+## sustain-time
+
+Seconds the fall from full volume to [`sustain`](#sustain) takes. It does nothing while `sustain` is 1.
+
+    tmbr -p 220 -o 20 --sustain 0.3 --sustain-time 0.05 -d 2     # a sharp accent
+    tmbr -p 220 -o 20 --sustain 0.3 --sustain-time 1 -d 2        # settles slowly
+
+Any value above 0 works, and it can be combined with every other setting. The level falls in a straight line. In sounds of 40 ms or longer, values under 0.01 make no difference: the fall takes at least 10 ms, which prevents a click.
+
+- The fall is part of [`duration`](#duration), not added to it. If the duration is shorter than [`attack`](#attack) and this time together, the sound ends before it reaches the held level.
+- In a groove, short notes of a sound with a short [`release`](#release) therefore stay near full volume, and only longer ones settle. Use a shorter time if short notes should settle too. With a long release, the fall goes on while the note fades.
+- If the [`release`](#release) starts during the fall, the sound does both at once and still ends smoothly.
 
 ## release
 
@@ -205,6 +238,7 @@ Any value of 0 or more works, and it can be combined with every other setting. A
 - The release is part of [`duration`](#duration), not added to it: `-d 5 --release 2` starts fading after 3 seconds.
 - If [`attack`](#attack) and release together are longer than the duration, the sound turns around early and never reaches full volume.
 - With [`decay`](#decay), use a release to smooth the ending when the duration cuts the ring short.
+- It fades from the level the sound has reached, which is lower than full volume after a `decay` or a fall to [`sustain`](#sustain).
 
 ## fm-ratio
 
