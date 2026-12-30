@@ -24,6 +24,9 @@ use unison::Unison;
 pub const MIN_HZ: f64 = 20.0;
 /// Partials at or above this are inaudible and are dropped.
 const MAX_HZ: f64 = 24_000.0;
+/// How many more sine waves an FM modulator is as much work as, rounded up from 1.7 to 1.85, measured
+/// on one Mac.
+const MODULATOR_SINES: usize = 2;
 /// How many sine waves a filter is as much work as, rounded up from measurements on one Mac.
 const FILTER_SINES: usize = 3;
 /// How many more a filter is that wobbles, measured in the same way.
@@ -487,15 +490,15 @@ impl Tone {
     }
 
     /// Returns how many sine waves have to be computed for each sample, which is most of the work.
-    /// Noise is about as much as one, each filter as [`FILTER_SINES`], a wobble as
-    /// [`WOBBLE_SINES`] more, and movement as [`MOVEMENT_SINES`].
+    /// A modulator is as much as [`MODULATOR_SINES`], noise about as much as one, each filter as
+    /// [`FILTER_SINES`], a wobble as [`WOBBLE_SINES`] more, and movement as [`MOVEMENT_SINES`].
     pub fn sines(&self) -> usize {
         let modulated = self.modulators.iter().filter(|m| m.is_active()).count();
         let noise = usize::from(self.noise.is_some());
         let movement = MOVEMENT_SINES * usize::from(self.movement.is_active());
         let wobbling = self.filters.iter().filter(|f| f.wobbles()).count();
         let filters = FILTER_SINES * self.filters.len() + WOBBLE_SINES * wobbling;
-        self.partials.len() + modulated + noise + movement + filters
+        self.partials.len() + MODULATOR_SINES * modulated + noise + movement + filters
     }
 
     /// Returns the volume at the current position, from 0 to 1, as set by attack, sustain and
@@ -1363,7 +1366,7 @@ mod tests {
         for (hz, expected) in [(1000.0 / ratio, 0.3), (1000.0, 0.3), (1000.0 * ratio, 0.3)] {
             assert!((level(&left, hz) - expected).abs() < 0.01, "{hz}");
         }
-        assert_eq!(tone("-o 4 --fm-depth 1", file).unwrap().sines(), 30);
+        assert_eq!(tone("-o 4 --fm-depth 1", file).unwrap().sines(), 45);
         let [left, _] = sides("-p 1000 --fm-depth 1 --fm-ratio 2", file);
         assert!((level(&left, 3000.0 * ratio) - 0.3 * 0.325).abs() < 0.01);
         assert_eq!(tone("-o 4 --unison 1", file).unwrap().sines(), 5);
