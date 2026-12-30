@@ -33,10 +33,13 @@ const MAX_BARS: f64 = 1000.0;
 const RECOVERY_SECS: f64 = 0.5;
 /// Seconds that a change from silence to full volume takes, so that it doesn't click.
 const GLIDE_SECS: f64 = 0.1;
+/// Seconds that stopped music takes to fade. The blocks generated ahead must last longer than this,
+/// also at 192000 Hz, where they are only 0.05 seconds.
+const STOP_SECS: f64 = 0.04;
 
-/// Moves a gain one sample closer to its target.
-fn glide(gain: f64, target: f64, rate: SampleRate) -> f64 {
-    let step = 1.0 / (GLIDE_SECS * f64::from(rate.get()));
+/// Moves a gain one sample closer to its target, at a speed that takes `secs` from 0 to 1.
+fn glide(gain: f64, target: f64, secs: f64, rate: SampleRate) -> f64 {
+    let step = 1.0 / (secs * f64::from(rate.get()));
     gain + (target - gain).clamp(-step, step)
 }
 
@@ -207,7 +210,7 @@ impl Engine {
                     None => return false,
                 }
             }
-            voice.gain = glide(voice.gain, voice.target, rate);
+            voice.gain = glide(voice.gain, voice.target, GLIDE_SECS, rate);
             !(voice.cut && voice.gain == 0.0)
         });
         self.position += 1;
@@ -506,9 +509,9 @@ impl Playback {
             self.next = 0;
         }
         if self.block.run != run {
-            self.fade = glide(self.fade, 0.0, self.rate);
+            self.fade = glide(self.fade, 0.0, STOP_SECS, self.rate);
         }
-        self.volume = glide(self.volume, self.controls.volume(), self.rate);
+        self.volume = glide(self.volume, self.controls.volume(), GLIDE_SECS, self.rate);
         let mix = [0, 1].map(|side| f64::from(self.block.samples[self.next + side]));
         self.next += 2;
         self.limited(mix.map(|sample| sample * self.volume * self.fade))
@@ -661,6 +664,27 @@ mod tests {
             .map(|i| if i < 20 { i < 10 } else { i % 10 < 5 })
             .collect();
         assert_eq!(heard, expected);
+    }
+
+    /// A note held over a change of tempo starts again, so that it lasts as long as its slower bar.
+    #[test]
+    fn held_notes_follow_the_tempo() {
+        let pad = |tempo| {
+            let text = format!("tempo = {tempo}\nkey = \"A minor\"\nlayers.a.pattern = \"<1 _>\"");
+            Arrangement::parse(&text).unwrap()
+        };
+        let mut engine = Engine::new(pad(120), rate());
+        let mut slow = pad(60);
+        slow.follow_on(&engine.arrangement, 1);
+        engine.changes.push((1, slow));
+        assert!(peaks(&mut engine, 8.0).iter().all(|&p| p > 0.05));
+    }
+
+    /// The fade of stop is shorter than what is generated ahead, at any common sample rate.
+    #[test]
+    fn stop_fades_within_what_is_ready() {
+        let ready = (AHEAD * BLOCK / 2) as f64;
+        assert!(STOP_SECS < ready / 192_000.0);
     }
 
     /// A change cuts the notes of the layer it is about, and those of others ring on. Its level

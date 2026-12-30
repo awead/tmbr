@@ -52,7 +52,7 @@ Changes land on the next bar, or with `--in 4` four bars after the current one. 
 
 - A layer's loop keeps its place unless you change its `pattern`. A new pattern starts with its first entry on the bar it lands on, and so do new `chords`.
 - Setting `sound` drops the layer's old `settings`. To keep some, give them again in the same command.
-- When a change alters the notes or sound of a layer, its ringing notes fade at the bar line. Other layers ring on.
+- When a change alters the notes or sound of a layer, its ringing notes fade at the bar line. Other layers ring on. A new `tempo` or `beats` does this to every layer, and notes that are still held start again.
 - A planned change that no longer fits because of a later one is dropped as a whole. The answer and `tmbr status` say so.
 
 ### At once
@@ -65,7 +65,7 @@ These don't wait for the bar:
 
 ### Look
 
-    tmbr status         # the bar, what is planned, and the music as a groove file
+    tmbr status         # the music as a groove file, then the bar and what is planned
 
 [Grooves](grooves.md) explains the key, chords, layers, patterns and sounds. `tmbr --help` lists what `settings` can contain, except `pitches`, `duration` and `volume`.
 

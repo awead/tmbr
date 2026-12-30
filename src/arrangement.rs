@@ -201,7 +201,7 @@ impl Arrangement {
     }
 
     /// Returns whether a layer plays the same notes with the same sound as before. Its loudness
-    /// doesn't matter.
+    /// doesn't matter, but the length of a bar does, because it sets how long notes last.
     pub fn plays_the_same(&self, before: &Self, name: &str) -> bool {
         let (Some(new), Some(old)) = (self.layers.get(name), before.layers.get(name)) else {
             return false;
@@ -209,7 +209,8 @@ impl Arrangement {
         let layer = |l: &Layer| (l.follow, l.octave, l.pitch, l.since);
         let key = |a: &Self| (a.key, a.tuning, a.reference);
         let chords = self.chords == before.chords && self.chords_since == before.chords_since;
-        layer(new) == layer(old)
+        self.bar_secs() == before.bar_secs()
+            && layer(new) == layer(old)
             && new.pattern == old.pattern
             && new.settings == old.settings
             && (new.follow == Follow::None || key(self) == key(before))

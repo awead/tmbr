@@ -71,7 +71,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `command`, `session`, `engine`
 - **Prevents:** each client timing changes differently
-- **Rule:** Musical changes land on the next bar line by default, or `in N` bars: the current bar plus N, counted when the session receives the command, so `in 1` is the default. If the change can't be ready in time it moves to the following bar. The reply is sent once the bar is certain and names it; the bar then never moves. Changes for the same bar apply in order of arrival. `stop` and the master volume act at once, so they apply to blocks already generated.
+- **Rule:** Musical changes land on the next bar line by default, or `in N` bars: the current bar plus N, counted when the session receives the command, so `in 1` is the default. If the change can't be ready in time it moves to a later bar. The reply is sent once the bar is certain and names it; the bar then never moves. Changes for the same bar apply in order of arrival. `stop` and the master volume act at once, so they apply to blocks already generated.
 
 ### AD-4 — Stopped means stopped
 
@@ -119,7 +119,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `engine`
 - **Prevents:** clashing leftovers, and cuts in layers nobody changed
-- **Rule:** When an edit or undo changes key, chords, tuning, sound, pattern, pitch or octave, or removes a layer, notes of the affected layers fade at the bar line, and a note the pattern still holds there starts again with the new values. All other notes ring on, also when the sequence moves to its next chord: a note keeps the chord it started on.
+- **Rule:** When an edit or undo changes key, chords, tuning, sound, pattern, pitch or octave, or the length of a bar, or removes a layer, notes of the affected layers fade at the bar line, and a note the pattern still holds there starts again with the new values. All other notes ring on, also when the sequence moves to its next chord: a note keeps the chord it started on.
 
 ### AD-12 — The audio thread never waits
 

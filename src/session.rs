@@ -58,8 +58,8 @@ pub struct Session {
     music: Music,
     /// The groups still to come, in the order in which they land.
     pending: Vec<Group>,
-    /// Which group was dropped last, and why.
-    dropped: Option<String>,
+    /// The groups that the last edit made impossible, and why.
+    dropped: Vec<String>,
 }
 
 impl Music {
@@ -91,7 +91,7 @@ impl Session {
                 arrangement,
             },
             pending: Vec::new(),
-            dropped: None,
+            dropped: Vec::new(),
         }
     }
 
@@ -123,7 +123,8 @@ impl Session {
     /// Plans a group of edits, or makes them at once while stopped.
     ///
     /// Groups that land later are worked out again on top of it, and dropped if they no longer fit.
-    /// If the bar is generated meanwhile, everything is tried again for the next one.
+    /// If the bar is generated meanwhile, everything is tried again further ahead each time, so an
+    /// edit that takes longer than a bar to check still lands.
     fn edit(&mut self, edits: Vec<String>, bars: Option<u32>) -> Result<String, String> {
         if edits.is_empty() {
             return Err("there is nothing to change".into());
@@ -131,12 +132,13 @@ impl Session {
         if bars == Some(0) {
             return Err("the earliest is in 1 bar".into());
         }
-        let target = self.player.controls().bar() + u64::from(bars.unwrap_or(1));
+        let mut target = self.player.controls().bar() + u64::from(bars.unwrap_or(1));
+        let mut further = 1;
         while let Some(next) = self.settle() {
             let bar = target.max(next);
             let earlier = self.pending.partition_point(|group| group.bar <= bar);
             let mut groups = self.pending[..earlier].to_vec();
-            let mut dropped = None;
+            let mut dropped = Vec::new();
             let before = groups.last().map_or(&self.music, |group| &group.after);
             let after = before.edited(&edits, bar, &self.player)?;
             groups.push(Group {
@@ -152,7 +154,7 @@ impl Session {
                         ..later.clone()
                     }),
                     Err(e) => {
-                        dropped = Some(format!(
+                        dropped.push(format!(
                             "dropped what was planned for bar {} ({}), because it no longer \
                              fits: {e}",
                             later.bar + 1,
@@ -169,12 +171,14 @@ impl Session {
                 (self.pending, self.dropped) = (groups, dropped);
                 return Ok(done);
             }
+            target = bar + further;
+            further *= 2;
         }
         if bars.is_some() {
             return Err("the music is stopped, so there are no bars to wait for".into());
         }
         self.music = self.music.edited(&edits, 0, &self.player)?;
-        self.dropped = None;
+        self.dropped.clear();
         Ok("changed; the music is stopped".into())
     }
 
@@ -325,10 +329,16 @@ mod tests {
 
     /// Returns a session without a device, so the music never gets beyond what is generated ahead.
     fn session() -> Session {
+        let (session, output) = with_output();
+        std::mem::forget(output);
+        session
+    }
+
+    /// Returns a session and what a device would play.
+    fn with_output() -> (Session, impl Iterator<Item = rodio::Sample> + Send) {
         let rate = NonZero::new(48_000).unwrap();
         let (mixer, output) = rodio::mixer::mixer(NonZero::new(2).unwrap(), rate);
-        std::mem::forget(output);
-        Session::new(Player::new(&mixer, rate, false))
+        (Session::new(Player::new(&mixer, rate, false)), output)
     }
 
     /// Makes edits, and returns the answer or error.
@@ -406,6 +416,36 @@ mod tests {
         assert_eq!(session.pending.len(), 2);
         assert!(session.status().to_string().contains("# dropped"));
         assert!(!session.pending[1].after.groove.to_string().contains("90"));
+    }
+
+    /// Every plan that an edit makes impossible is reported.
+    #[test]
+    fn reports_all_dropped_plans() {
+        let mut session = playing();
+        edit(&mut session, Some(4), &["layers.a.level = 0.5"]).unwrap();
+        edit(&mut session, Some(6), &["layers.a.octave = 5"]).unwrap();
+        let done = edit(&mut session, None, &["remove layers.a"]).unwrap();
+        for bar in ["planned for bar 5", "planned for bar 7"] {
+            assert!(done.contains(bar), "{done}");
+            assert!(session.status().to_string().contains(bar));
+        }
+    }
+
+    /// An edit lands although bars go by much faster than it can be checked: the device takes
+    /// samples as fast as they come.
+    #[test]
+    fn slow_edits_still_land() {
+        let (mut session, output) = with_output();
+        edit(&mut session, None, &["tempo = 400", "beats = 1"]).unwrap();
+        session.handle(Request::Play).unwrap();
+        spawn(move || output.for_each(drop));
+        let bars = vec![format!("[{}]", ["1"; 100].join(" ")); 400].join(" ");
+        let heavy = format!("layers.a.pattern = \"<{bars}>\"");
+        assert!(
+            edit(&mut session, None, &[&heavy])
+                .unwrap()
+                .starts_with("lands")
+        );
     }
 
     /// Stopping makes the planned changes, and the music stays stopped after further edits.

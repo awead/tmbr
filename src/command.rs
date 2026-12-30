@@ -78,7 +78,8 @@ pub enum Reply {
     Status(Status),
 }
 
-/// The music and what is planned. It is displayed as a groove file, with the rest as comments.
+/// The music and what is planned. It is displayed as a groove file, with the rest as comments
+/// at the end, where a small window still shows them.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Status {
     /// The bar that is being heard, counted from 1, or `None` while stopped.
@@ -87,8 +88,8 @@ pub struct Status {
     pub volume: f64,
     /// The groups of edits that are still to come, each with its bar.
     pub pending: Vec<(u64, Vec<String>)>,
-    /// The last group that was dropped because a later edit made it impossible, and why.
-    pub dropped: Option<String>,
+    /// The groups that the last edit made impossible, and why.
+    pub dropped: Vec<String>,
     /// The content of a groove file.
     pub groove: String,
 }
@@ -99,8 +100,9 @@ pub fn in_one_line(edits: &[String]) -> String {
 }
 
 impl fmt::Display for Status {
-    /// Writes the comments, then the groove.
+    /// Writes the groove, then the comments.
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        writeln!(f, "{}", self.groove)?;
         match self.bar {
             Some(bar) => write!(f, "# playing, bar {bar}")?,
             None => write!(f, "# stopped")?,
@@ -109,10 +111,10 @@ impl fmt::Display for Status {
         for (bar, edits) in &self.pending {
             writeln!(f, "# on bar {bar}: {}", in_one_line(edits))?;
         }
-        if let Some(dropped) = &self.dropped {
-            writeln!(f, "# {dropped}")?;
+        for dropped in &self.dropped {
+            writeln!(f, "# {}", dropped.replace('\n', " "))?;
         }
-        write!(f, "{}", self.groove)
+        Ok(())
     }
 }
 
