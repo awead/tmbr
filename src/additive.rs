@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 /// One sine wave: frequency in Hz, starting amplitude, and exponential decay rate per second.
 pub type Partial = (f64, f64, f64);
 
+/// Highest level. Levels are relative, so it limits nothing useful, but far greater ones would add
+/// up to infinity in a chord, although each note can be played alone.
+const MAX_LEVEL: f64 = 1e6;
+
 /// Which harmonics the overtones are taken from: every one, or only the odd or even ones.
 ///
 /// The variants have no documentation of their own because clap would print it in `--help`.
@@ -95,9 +99,11 @@ impl Series {
             return Err("inharmonicity must be 0 or greater".into());
         }
         if let Some(levels) = &levels
-            && (levels.is_empty() || !levels.iter().all(|&level| level >= 0.0))
+            && (levels.is_empty() || !levels.iter().all(|level| (0.0..=MAX_LEVEL).contains(level)))
         {
-            return Err("levels must be one or more values of 0 or greater".into());
+            return Err(format!(
+                "levels must be one or more values from 0 to {MAX_LEVEL}"
+            ));
         }
         if let Some(ratios) = &ratios {
             if ratios.is_empty() || !ratios.iter().all(|&r| r.is_finite() && r > 0.0) {
