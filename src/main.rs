@@ -1,18 +1,9 @@
-mod additive;
 mod arrangement;
 mod command;
 mod engine;
-mod fm;
 mod library;
-mod midi;
-mod music;
-mod noise;
-mod notation;
 mod session;
 mod sound;
-mod stereo;
-mod subtractive;
-mod window;
 
 use arrangement::Arrangement;
 use clap::{Parser, Subcommand};
@@ -159,7 +150,7 @@ fn stops_playback(kind: ErrorKind) -> bool {
 fn stream_error(error: cpal::Error) {
     eprintln!("audio stream error: {error}");
     if stops_playback(error.kind()) {
-        window::restore();
+        session::window::restore();
         std::process::exit(1);
     }
 }
@@ -481,8 +472,13 @@ mod tests {
     /// Every function in `src/`, tests included, needs a `///` comment above its attributes.
     #[test]
     fn every_function_is_documented() {
-        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
-            let path = entry.unwrap().path();
+        let mut paths = vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        while let Some(path) = paths.pop() {
+            if path.is_dir() {
+                let entries = std::fs::read_dir(path).unwrap();
+                paths.extend(entries.map(|entry| entry.unwrap().path()));
+                continue;
+            }
             let source = std::fs::read_to_string(&path).unwrap();
             let mut documented = false;
             for line in source.lines().map(str::trim_start) {

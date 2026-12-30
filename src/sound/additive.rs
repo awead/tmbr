@@ -1,6 +1,6 @@
 //! Additive synthesis: each pitch is a sum of sine waves, called partials.
 
-use crate::sound::Options;
+use super::Options;
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 

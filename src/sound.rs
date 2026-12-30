@@ -1,15 +1,19 @@
 //! A sound: its options, and the samples generated from them.
 
-use crate::{
-    additive::{Harmonics, Partial, Series},
-    fm::{Fm, Modulator},
-    noise::Noise,
-    stereo::{Stereo, gains},
-    subtractive::Filter,
-};
+mod additive;
+mod fm;
+mod noise;
+mod stereo;
+mod subtractive;
+
+use additive::{Harmonics, Partial, Series};
+use fm::{Fm, Modulator};
+use noise::Noise;
 use rodio::{ChannelCount, SampleRate, Source};
 use serde::{Deserialize, Serialize};
 use std::{f64::consts::TAU, num::NonZero, time::Duration};
+use stereo::{Stereo, gains};
+use subtractive::Filter;
 
 /// Lowest pitch: about the limit of hearing. It also keeps a pitch under 1200 harmonics, which
 /// usually play in real time, but not with FM at high sample rates.

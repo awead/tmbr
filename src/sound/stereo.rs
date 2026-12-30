@@ -3,7 +3,7 @@
 //! Only loudness differs between the two sides, never pitch or timing, so chords stay in tune and
 //! nothing cancels out if the two are mixed together again.
 
-use crate::sound::Options;
+use super::Options;
 
 /// The stereo settings, and what is needed to keep the two sides equally loud.
 ///
