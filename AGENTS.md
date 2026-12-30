@@ -20,23 +20,23 @@ Tests make no sound and need no audio device. Running the binary plays through t
 
 - `Options` in `src/sound.rs` is both the command line options and the TOML config schema. `Args` in `src/main.rs` adds `--config`. Precedence is command line, then file, then default.
 - `Options::merge` combines the command line with the file. `Tone::new` validates the options and builds the sound from the synthesis modules, which apply defaults to their own options and validate them:
-  - `src/additive.rs`: `Series` computes the partials of each pitch.
-  - `src/fm.rs`: `Fm` gives each partial a modulator, which shifts its phase.
-  - `src/noise.rs`: `Noise` is added to the sum of all partials.
-  - `src/subtractive.rs`: `Filter` is a low-pass or high-pass filter on that sum, so it works on any input wave. The low-pass cutoff can glide.
-  - `src/stereo.rs`: `Stereo` places each partial between left and right.
+  - `src/sound/additive.rs`: `Series` computes the partials of each pitch.
+  - `src/sound/fm.rs`: `Fm` gives each partial a modulator, which shifts its phase.
+  - `src/sound/noise.rs`: `Noise` is added to the sum of all partials.
+  - `src/sound/subtractive.rs`: `Filter` is a low-pass or high-pass filter on that sum, so it works on any input wave. The low-pass cutoff can glide.
+  - `src/sound/stereo.rs`: `Stereo` places each partial between left and right.
 - `Tone` then generates samples lazily as a `rodio::Source`, so long durations use no extra memory.
 - `tmbr groove` and `tmbr session` go through these, where only the last knows about samples:
-  - `src/music.rs`: `Step::hz` turns a step of a key into a frequency.
-  - `src/notation.rs`: `Pattern` reads the notation and says which notes a bar has.
+  - `src/arrangement/music.rs`: `Step::hz` turns a step of a key into a frequency.
+  - `src/arrangement/notation.rs`: `Pattern` reads the notation and says which notes a bar has.
   - `src/arrangement.rs`: `Arrangement` is the groove file: key, chords and layers. `edited` applies edits to the file's content.
   - `src/engine.rs`: `Engine` keeps time, plays each note as a `Tone`, mixes them and makes changes on the bar. `Playback` is the audio thread's side: it plays finished blocks, sets the volume, limits the mix and fades it out. `Player` holds both together.
 - A live session adds these:
   - `src/command.rs`: what clients can ask, as JSON, and the client side of the socket.
   - `src/session.rs`: `Session` owns the music and plans the changes. `Remote` sends it requests, from the socket or the window.
   - `src/library.rs`: `Library` reads and writes the user's sounds and grooves in `~/.config/tmbr/`. `tmbr groove` uses it for sounds too.
-  - `src/midi.rs`: listens to pedals and sends what `~/.config/tmbr/midi.toml` makes of their messages.
-  - `src/window.rs`: shows the session in its terminal and reads the keys.
+  - `src/session/midi.rs`: listens to pedals and sends what `~/.config/tmbr/midi.toml` makes of their messages.
+  - `src/session/window.rs`: shows the session in its terminal and reads the keys.
 - Built-in sounds are in `sounds/`, listed in `BUILT_IN`, and example grooves in `grooves/`.
 
 ## Documentation

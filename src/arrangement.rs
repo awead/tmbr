@@ -2,11 +2,12 @@
 //!
 //! This is only data and knows nothing about audio. Time is counted in bars.
 
-use crate::{
-    music::{Key, Step, Tuning},
-    notation::Pattern,
-    sound::Options,
-};
+mod music;
+pub mod notation;
+
+use crate::sound::Options;
+use music::{Key, Step, Tuning};
+use notation::Pattern;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use toml::{Table, Value};

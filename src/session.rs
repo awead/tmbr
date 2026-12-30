@@ -3,14 +3,16 @@
 //! Requests from the socket and from the window's keys wait in one queue and are handled one at a
 //! time, except that stop and volume take effect at once.
 
+mod midi;
+pub mod window;
+
 use crate::{
     arrangement::{self, Arrangement},
     command::{Reply, Request, Status, Volume, in_one_line},
     engine::{Controls, Player},
     library::Library,
-    midi::{self, Heard},
-    window,
 };
+use midi::Heard;
 use std::{
     fmt,
     fs::{self, Permissions},

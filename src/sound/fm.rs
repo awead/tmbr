@@ -3,7 +3,7 @@
 //! This adds new frequencies, called sidebands, at every multiple of the modulator's frequency
 //! above and below the partial.
 
-use crate::{additive::decay_rate, sound::Options};
+use super::{Options, additive::decay_rate};
 use std::f64::consts::{E, TAU};
 
 /// Loudest a sideband above the frequency limit may be, relative to its partial: -60 dB.

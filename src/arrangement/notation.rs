@@ -3,7 +3,7 @@
 //! A pattern fills one bar. `1 3 5 8` splits it evenly, `~` rests, `_` holds, `[ ]` fits several
 //! entries into one place, `[1,3,5]` plays together, and `<1 6>` takes the next entry each bar.
 
-use crate::music::Step;
+use super::music::Step;
 use serde::Deserialize;
 
 /// Deepest that brackets may be nested, so that no input can exhaust the stack.

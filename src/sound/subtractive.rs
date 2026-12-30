@@ -3,7 +3,7 @@
 //! The filter works on samples, not on partials, so it treats every kind of input wave alike,
 //! including the sidebands from FM.
 
-use crate::sound::{MIN_HZ, Options, max_hz};
+use super::{MIN_HZ, Options, max_hz};
 use rodio::SampleRate;
 use std::f64::consts::PI;
 

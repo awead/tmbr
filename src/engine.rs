@@ -5,8 +5,7 @@
 //! must take effect at once and so can't be done ahead.
 
 use crate::{
-    arrangement::{Arrangement, Note},
-    notation::Pattern,
+    arrangement::{Arrangement, Note, notation::Pattern},
     sound::{Options, Tone},
 };
 use rodio::{ChannelCount, Sample, SampleRate, Source, mixer::Mixer};

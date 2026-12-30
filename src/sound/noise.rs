@@ -1,6 +1,6 @@
 //! Noise: a hiss without a pitch, for drums, breath and wind.
 
-use crate::{additive::decay_rate, sound::Options};
+use super::{Options, additive::decay_rate};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// How many noises were made, so that each is a different one. Two equal ones at once would add up

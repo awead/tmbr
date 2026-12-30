@@ -244,7 +244,7 @@ mod tests {
     /// The example in the guide is a valid file with every key.
     #[test]
     fn guide_shows_a_valid_file() {
-        let page = include_str!("../docs/playing.md");
+        let page = include_str!("../../docs/playing.md");
         let example = page.split("```toml\n").nth(1).unwrap();
         let example = example.split("```").next().unwrap();
         let pedals: Pedals = toml::from_str(example).unwrap();
