@@ -39,6 +39,9 @@ flowchart TD
   session --> midi
   command --> arrangement
   cli --> session
+  cli --> window
+  cli --> engine
+  cli --> arrangement
   cli --> sound
   session --> arrangement
   session --> engine
@@ -50,7 +53,7 @@ flowchart TD
   sound --> synth[additive, fm, subtractive, stereo, noise]
 ```
 
-An arrow means "calls or uses"; there are no other dependencies between modules. `session` starts `window` and `midi` and gives them a channel to send commands on; they never call it. `command` holds only message types and the socket client; `session` serves them. `arrangement` uses `sound` only for the options and built-in sounds, not for audio.
+An arrow means "calls or uses"; there are no other dependencies between modules. `session` starts `window` and `midi` and gives them a channel to send commands on; they never call it. `cli` uses `window` only to give the terminal back when the program ends early, and `engine` and `arrangement` to open the player and for `tmbr groove`. `command` holds only message types and the socket client; `session` serves them. `arrangement` uses `sound` only for the options and built-in sounds, not for audio.
 
 ### AD-1 — Only the session changes the music
 
@@ -68,7 +71,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `command`, `session`, `engine`
 - **Prevents:** each client timing changes differently
-- **Rule:** Musical changes land on the next bar line by default, or `in N` bars: the current bar plus N, counted when the session receives the command, so `in 1` is the default. If the change can't be ready in time it moves to the following bar. The reply is sent once the bar is certain and names it; the bar then never moves. Changes for the same bar apply in order of arrival. `stop` and the master volume act at once, so they apply to blocks already generated.
+- **Rule:** Musical changes land on the next bar line by default, or `in N` bars: the current bar plus N, counted when the session receives the command, so `in 1` is the default. If the change can't be ready in time it moves to a later bar. The reply is sent once the bar is certain and names it; the bar then never moves. Changes for the same bar apply in order of arrival. `stop` and the master volume act at once, so they apply to blocks already generated.
 
 ### AD-4 — Stopped means stopped
 
@@ -80,7 +83,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `command`, `session`, `arrangement`
 - **Prevents:** half-applied changes, and rewriting parts nobody asked to change
-- **Rule:** A command carries one or more edits that land on one bar. The group is checked against the music expected at that bar, including pending groups, and all of it applies or none. If a later command makes a pending group invalid, the whole group is dropped, and `status` and the window say so. An edit names what it changes and leaves the rest alone. An error says which edit failed and what would be accepted. `arrangement` defines the edits; `command` only carries them.
+- **Rule:** A command carries one or more edits that land on one bar. The group is checked against the music expected at that bar, including pending groups, and all of it applies or none. If a later command makes a pending group invalid, the whole group is dropped, and `status` and the window say so. An edit names what it changes and leaves the rest alone. An error says which edit failed and what would be accepted. `arrangement` defines the edits; `command` only carries them. An edit is lines of a groove file, or `remove` and a path.
 
 ### AD-6 — The session remembers, not the LLM
 
@@ -116,13 +119,13 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `engine`
 - **Prevents:** clashing leftovers, and cuts in layers nobody changed
-- **Rule:** When an edit or undo changes key, chords, tuning, sound, pattern, pitch or octave, or removes a layer, notes of the affected layers fade at the bar line, and a note the pattern still holds there starts again with the new values. All other notes ring on, also when the sequence moves to its next chord: a note keeps the chord it started on.
+- **Rule:** When an edit or undo changes key, chords, tuning, sound, pattern, pitch or octave, or the length of a bar, or removes a layer, notes of the affected layers fade at the bar line, and a note the pattern still holds there starts again with the new values. All other notes ring on, also when the sequence moves to its next chord: a note keeps the chord it started on.
 
 ### AD-12 — The audio thread never waits
 
 - **Binds:** `engine`, `session`
 - **Prevents:** dropouts
-- **Rule:** The audio thread does no locking, allocation, file access, parsing or waiting. It only plays blocks of finished samples, which the engine generates about 0.2 seconds ahead on another thread, and hands used blocks back. It gets one endless `Source`, given to rodio once. `engine` decides what is too heavy for real time; any group that would exceed it is refused.
+- **Rule:** The audio thread does no locking, allocation, file access, parsing or waiting. It plays blocks of finished samples, and applies to them only what must be heard at once: the master volume, the limiter after it and the fade of `stop`. The blocks are what the engine generates about 0.2 seconds ahead on another thread; used blocks go back to it. It gets one endless `Source`, given to rodio once. `engine` decides what is too heavy for real time; any group that would exceed it is refused.
 
 ### AD-13 — One event, one `Tone`
 
@@ -210,4 +213,4 @@ Build order; each step works by itself:
 | Chord types outside the key, such as a major fifth in minor | Chord sequences stay in the key; layers can write `#` or `b` |
 | Swing, per-note loudness, more Tidal symbols | Additions to `notation` that change no rule above |
 | Windows | Not needed; only the socket would change |
-| Choice of terminal library for the window's keys | Local to `window` |
+| A terminal library | `stty` and two escape codes are enough for the window so far |
