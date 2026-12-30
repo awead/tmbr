@@ -1,0 +1,29 @@
+# Bright and sparse, for hearing the top end: bells, a plucked arpeggio and light hi-hats.
+tempo = 90
+key = "E minor"
+chords = "<1 _ 6 _ 3 _ 7 _>"
+
+[layers.bass]
+sound = "round-bass"
+pattern = "1 _ _ 5 8 _ 5 _"
+octave = 1
+level = 0.3
+
+[layers.pluck]
+pattern = "1 5 8 10 12 10 8 5"
+octave = 3
+level = 0.2
+settings = { overtones = 20, rolloff = 1.2, decay = 2, release = 0.3, overtone-spread = 0.8 }
+
+[layers.bells]
+pattern = "<[~ ~ 10 ~ ~ 8 ~ ~] [~ 8 ~ 12 ~ ~ 15 ~]>"
+octave = 5
+level = 0.12
+settings = { ratios = [1, 2.76, 5.4, 8.93], levels = [1, 0.5, 0.35, 0.2], decay = 5, release = 1.5 }
+
+[layers.hat]
+sound = "hi-hat"
+pattern = "1 1 1 1 1 1 1 1"
+follow = "none"
+pitch = 5000
+level = 0.05
