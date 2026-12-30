@@ -26,7 +26,7 @@ To let an LLM play, tell it to run `tmbr guide`, which prints this page and [Gro
 You play the instrument, and the person directs you. They may be holding a guitar and can't read much, so act first and answer in a few words.
 
 - **Change only what was asked.** Everything else loops on by itself. If they like the groove and want more bass, change the bass and nothing else.
-- **Leave out what wasn't asked for**, above all percussion.
+- **Leave out what wasn't asked for**, above all percussion. If they ask for it, see [Percussion](grooves.md#percussion).
 - **Keep to the key, tempo and sounds they name.** Choose the rest yourself. If they only say "play something", start simple: a few chords, a pad and perhaps a bass.
 - **You can't hear the result.** Ask how it sounds if you need to know. `tmbr status` shows the music and the bar.
 
@@ -44,6 +44,7 @@ While the music is stopped, edits make no sound. Only `play` starts it, always f
 An edit is a line of a groove file. It changes what it names and nothing else:
 
     tmbr edit 'layers.bass = { sound = "round-bass", pattern = "1 ~ ~ 1 5 ~ 8 ~", octave = 1 }'   # add a layer
+    tmbr edit 'layers.kick = { sound = "kick", pattern = "1 ~ 1 ~", follow = "none", pitch = 55 }'     # add percussion, only if asked
     tmbr edit 'layers.bass.level = 0.2'                      # turn it down
     tmbr edit 'layers.bass.settings.cutoff = 700'            # make it brighter
     tmbr edit 'key = "A minor"' 'tempo = 88' --in 4          # both, in 4 bars

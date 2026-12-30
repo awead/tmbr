@@ -3,6 +3,7 @@
 use crate::{
     additive::{Harmonics, Partial, Series},
     fm::{Fm, Modulator},
+    noise::Noise,
     stereo::{Stereo, gains},
     subtractive::Filter,
 };
@@ -18,9 +19,12 @@ const MAX_HZ: f64 = 24_000.0;
 /// Fade at each end, so the tone doesn't start or stop with a click.
 const FADE_SECS: f64 = 0.01;
 /// The sounds that come with the program, by name.
-pub const BUILT_IN: [(&str, &str); 3] = [
+pub const BUILT_IN: [(&str, &str); 6] = [
     ("glass", include_str!("../sounds/glass.toml")),
+    ("hi-hat", include_str!("../sounds/hi-hat.toml")),
+    ("kick", include_str!("../sounds/kick.toml")),
     ("round-bass", include_str!("../sounds/round-bass.toml")),
+    ("snare", include_str!("../sounds/snare.toml")),
     ("warm-pad", include_str!("../sounds/warm-pad.toml")),
 ];
 
@@ -100,6 +104,16 @@ pub struct Options {
     /// [default: 0]
     #[arg(long)]
     pub fm_decay: Option<f64>,
+
+    /// How much of the volume is noise, a hiss without a pitch, for drums and breath: 0 = none,
+    /// 1 = only noise. It fades with decay [default: 0]
+    #[arg(long)]
+    pub noise: Option<f64>,
+
+    /// Remove low frequencies from the whole sound: those below this many Hz, increasingly.
+    /// 0 = keep them [default: 0]
+    #[arg(long)]
+    pub low_cut: Option<f64>,
 
     /// Low-pass filter for the whole sound: frequencies above this many Hz are increasingly
     /// removed. 0 = no filter [default: 0]
@@ -199,6 +213,8 @@ impl Options {
             fm_ratio: self.fm_ratio.or(file.fm_ratio),
             fm_depth: self.fm_depth.or(file.fm_depth),
             fm_decay: self.fm_decay.or(file.fm_decay),
+            noise: self.noise.or(file.noise),
+            low_cut: self.low_cut.or(file.low_cut),
             cutoff: self.cutoff.or(file.cutoff),
             resonance: self.resonance.or(file.resonance),
             cutoff_end: self.cutoff_end.or(file.cutoff_end),
@@ -218,7 +234,7 @@ pub fn max_hz(rate: SampleRate) -> f64 {
     MAX_HZ.min(f64::from(rate.get()) / 2.0)
 }
 
-/// A sound ready to play: its partials, and the samples generated from them one at a time.
+/// A sound ready to play: its partials and noise, and the samples generated from them one at a time.
 ///
 /// Samples are computed as they are needed, so long sounds use no extra memory.
 pub struct Tone {
@@ -228,8 +244,10 @@ pub struct Tone {
     modulators: Vec<Modulator>,
     /// The left and right gain of each partial, in the same order.
     gains: Vec<[f64; 2]>,
-    /// The filter that the sum of the partials goes through, if any.
-    filter: Option<Filter>,
+    /// The noise that is added to the partials, if any.
+    noise: Option<Noise>,
+    /// The filters that the sum goes through, one after the other.
+    filters: Vec<Filter>,
     /// The right sample, while it waits for the left one to be played.
     right: Option<rodio::Sample>,
     /// Index of the next pair of left and right samples.
@@ -253,7 +271,7 @@ impl Tone {
     /// `rate` should be the device's own, because rodio's rate conversion distorts high partials.
     ///
     /// Partials at or above [`max_hz`] are dropped. Amplitudes are then scaled to add up to the
-    /// volume in the louder channel, so the mix can never clip. FM only shifts phases, so it doesn't
+    /// volume in the louder channel, less the share of the noise, so the mix can never clip. FM only shifts phases, so it doesn't
     /// change that, and the filter keeps to the volume itself.
     ///
     /// # Errors
@@ -266,7 +284,10 @@ impl Tone {
         let mut stereo = Stereo::new(&options)?;
         let volume = options.volume.unwrap_or(0.3);
         let duration = options.duration.unwrap_or(2.0);
-        let filter = Filter::new(&options, volume, duration, rate)?;
+        let noise = Noise::new(&options, volume)?;
+        let tonal = 1.0 - options.noise.unwrap_or(0.0);
+        let low_cut = Filter::low_cut(&options, volume, rate)?;
+        let cutoff = Filter::new(&options, volume, duration, rate)?;
         let pitches = options.pitches.unwrap_or(vec![440.0]);
         let attack = options.attack.unwrap_or(0.0);
         let release = options.release.unwrap_or(0.0);
@@ -290,9 +311,10 @@ impl Tone {
             return Err("release must be 0 or greater".into());
         }
 
+        let audible = pitches.iter().enumerate().filter(|_| tonal > 0.0);
         let (mut partials, mut modulators, mut sides) = (Vec::new(), Vec::new(), Vec::new());
         let (mut left, mut right) = (0.0, 0.0);
-        for (i, &pitch) in pitches.iter().enumerate() {
+        for (i, &pitch) in audible {
             let pitch_place = stereo.pitch_place(i, pitches.len());
             for partial in series.partials(pitch, max_hz) {
                 let (hz, amplitude, _) = partial;
@@ -310,20 +332,21 @@ impl Tone {
             }
         }
         let total = f64::max(left, right);
-        if !(total.is_finite() && total > 0.0) {
+        if tonal > 0.0 && !(total.is_finite() && total > 0.0) {
             return Err(format!(
                 "nothing to play: at least one partial below {max_hz} Hz needs a level above 0"
             ));
         }
         for (_, amplitude, _) in &mut partials {
-            *amplitude *= volume / total;
+            *amplitude *= tonal * volume / total;
         }
 
         Ok(Self {
             partials,
             modulators,
             gains: sides,
-            filter,
+            noise,
+            filters: low_cut.into_iter().chain(cutoff).collect(),
             right: None,
             position: 0,
             length: (duration * f64::from(rate.get())).ceil() as u64,
@@ -334,9 +357,10 @@ impl Tone {
     }
 
     /// Returns how many sine waves have to be computed for each sample, which is most of the work.
+    /// Noise is about as much as one.
     pub fn sines(&self) -> usize {
         let modulated = self.modulators.iter().filter(|m| m.is_active()).count();
-        self.partials.len() + modulated
+        self.partials.len() + modulated + usize::from(self.noise.is_some())
     }
 
     /// Returns the volume at the current position, from 0 to 1, as set by attack and release.
@@ -357,7 +381,7 @@ impl Tone {
 impl Iterator for Tone {
     type Item = rodio::Sample;
 
-    /// Returns the next sample, the filtered sum of all partials, or `None` at the end.
+    /// Returns the next sample, the filtered sum of all partials and the noise, or `None` at the end.
     ///
     /// Left and right samples take turns, as rodio expects, and each pair is computed together.
     ///
@@ -381,7 +405,11 @@ impl Iterator for Tone {
             wave[0] += sample * gains[0];
             wave[1] += sample * gains[1];
         }
-        if let Some(filter) = &mut self.filter {
+        if let Some(noise) = &mut self.noise {
+            let sample = noise.sample(secs);
+            wave = wave.map(|side| side + sample);
+        }
+        for filter in &mut self.filters {
             wave = filter.apply(wave, secs);
         }
         let [left, right] = wave.map(|sample| (sample * envelope) as rodio::Sample);
@@ -725,8 +753,8 @@ mod tests {
     #[test]
     fn cutoff_of_zero_overrides_the_file() {
         let file = "cutoff = 500\ncutoff-end = 300";
-        assert!(tone("", file).unwrap().filter.is_some());
-        assert!(tone("--cutoff 0", file).unwrap().filter.is_none());
+        assert!(!tone("", file).unwrap().filters.is_empty());
+        assert!(tone("--cutoff 0", file).unwrap().filters.is_empty());
     }
 
     /// The sideband at 3000 Hz has the level J2(1) = 0.115 before the filter.
@@ -773,6 +801,51 @@ mod tests {
                     < 0.001
             );
         }
+    }
+
+    /// A sine at the low-cut is at 70%, and an octave below it at 1 / sqrt(1 + (3 / 1.4)^2 + 2^2),
+    /// worked out from the filter's formula. The top stays.
+    #[test]
+    fn low_cut_removes_low_partials() {
+        let cli = "-p 500 -v 1 --ratios 1,2,16 -r 0 --mono -d 2.1 --low-cut 1000";
+        let samples = left(tone(cli, "").unwrap());
+        let samples = &samples[RATE as usize..2 * RATE as usize];
+        for (hz, gain) in [(500.0, 0.241), (1000.0, 0.7), (8000.0, 1.0)] {
+            assert!((level(samples, hz) - gain / 3.0).abs() < 0.003, "{hz}");
+        }
+    }
+
+    /// Noise takes its share of the volume from the partials, is the same on both sides, has all
+    /// frequencies and is never the same twice.
+    #[test]
+    fn noise_shares_the_volume() {
+        let mix = tone("-p 1000 -o 0 -v 0.8 -d 1 --noise 0.25", "").unwrap();
+        let samples: Vec<_> = mix.map(f64::from).collect();
+        assert!(samples.chunks(2).all(|pair| pair[0] == pair[1]));
+        assert!(samples.iter().all(|s| s.abs() <= 0.8));
+        let samples: Vec<_> = samples.into_iter().step_by(2).collect();
+        assert!((level(&samples, 1000.0) - 0.6).abs() < 0.02);
+
+        let noise = || left(tone("-v 1 -d 1 --noise 1", "").unwrap());
+        let one = noise();
+        assert!(peak(&one, 0.5) > 0.98);
+        assert_ne!(one, noise());
+        let band = |from: usize| -> f64 {
+            let hz = (from..from + 1000).step_by(20);
+            hz.map(|hz| level(&one, hz as f64).powi(2)).sum()
+        };
+        for from in [100, 5000, 20_000] {
+            let ratio = band(from) / band(10_000);
+            assert!((0.4..2.5).contains(&ratio), "{from}: {ratio}");
+        }
+    }
+
+    /// Noise alone fades like a fundamental, and needs no partials.
+    #[test]
+    fn noise_decays() {
+        let make = || tone("-v 1 -d 2 --noise 1", "decay = 1").unwrap();
+        assert_eq!(make().sines(), 1);
+        assert!((peak(&left(make()), 0.5) - 0.0316).abs() < 0.004);
     }
 
     /// Returns one second of the left and the right channel, without the fades at the ends.
@@ -875,6 +948,10 @@ mod tests {
             "--fm-depth=-1",
             "--fm-decay inf",
             "--fm-decay=-1",
+            "--noise 1.1",
+            "--noise NaN",
+            "--low-cut 19",
+            "--low-cut 24000",
             "--cutoff 19",
             "--cutoff 24000",
             "--cutoff NaN",

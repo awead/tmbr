@@ -9,7 +9,7 @@ Recipes to copy and adjust. Each setting is explained in [Settings](settings.md)
 3. **How bright?** Raise `overtones` or lower `rolloff` for brighter, the reverse for softer.
 4. **Fine tune** with `levels` when the formula is not close enough.
 5. **Or let FM make the overtones.** Use `-o 0` with `fm-ratio` and `fm-depth` for electric and metallic sounds, and `fm-decay` to mellow them as they ring.
-6. **Too bright or too plain?** Add `cutoff` to take the top off any sound, `resonance` to make it nasal, and `cutoff-end` to make it move.
+6. **Too bright or too plain?** Add `cutoff` to take the top off any sound, `low-cut` to take the bottom off, `resonance` to make it nasal, and `cutoff-end` to make it move.
 7. **Wide or narrow?** Sounds are stereo. Raise `overtone-spread` for a wider note and `pitch-spread` for a wider chord, or use `mono` for none of it.
 
 ## Basic waves
@@ -88,6 +88,20 @@ Move the filter with `cutoff-end` and the sound changes as it plays:
     tmbr -p 110 -o 0 --fm-depth 5 --cutoff 200 --cutoff-end 3000 --cutoff-time 0.3 --resonance 2 -d 2     # FM "wah"
 
 Filtering makes these quieter than unfiltered sounds, so raise `volume` if needed.
+
+## Noise and percussion
+
+`noise` adds a hiss, which the filters then shape.
+
+    tmbr -p 55 --ratios 1,1.59,2.14 -l 1,0.4,0.25 --fm-depth 3 --fm-decay 0.15 --noise 0.08 --cutoff 3000 --decay 0.4 -d 0.4 --mono     # kick
+    tmbr -p 180 --ratios 1,1.59,2.14,2.3,2.65,2.92 --noise 0.5 --low-cut 120 --cutoff 8000 --decay 0.35 -d 0.35 --mono                # snare
+    tmbr --noise 1 --low-cut 7000 --decay 0.15 -d 0.15                                              # closed hi-hat
+    tmbr --noise 1 --low-cut 6000 --decay 0.8 -d 0.8                                                # open hi-hat
+    tmbr --noise 1 --low-cut 4000 --cutoff 9000 -a 0.05 --release 0.08 -d 0.13                      # shaker
+    tmbr --noise 1 --cutoff 300 --cutoff-end 1200 --resonance 4 -a 2 --release 2 -d 5               # gust of wind
+    tmbr -p 523.25 -l 1,0.3,0.1,0.03 --noise 0.08 -a 0.1 --release 0.15 -d 3                        # breathy flute
+
+The first three are the built-in sounds `kick`, `snare` and `hi-hat` of [grooves](grooves.md#percussion). Drums use `mono` to stay in the middle.
 
 ## Wide sounds
 

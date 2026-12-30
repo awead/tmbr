@@ -1,4 +1,4 @@
-//! Subtractive synthesis: a low-pass filter takes the high frequencies out of the finished wave.
+//! Subtractive synthesis: filters take the high or low frequencies out of the finished wave.
 //!
 //! The filter works on samples, not on partials, so it treats every kind of input wave alike,
 //! including the sidebands from FM.
@@ -7,11 +7,13 @@ use crate::sound::{MIN_HZ, Options, max_hz};
 use rodio::SampleRate;
 use std::f64::consts::PI;
 
-/// A resonant low-pass filter of 12 dB per octave, and the state it keeps between samples.
+/// A resonant filter of 12 dB per octave, low-pass or high-pass, and the state it keeps between samples.
 ///
 /// This is a state variable filter: two integrators in a loop, solved with the trapezoidal rule.
 /// It is stable at every cutoff below half the sample rate, whatever the resonance.
 pub struct Filter {
+    /// Whether it keeps the high frequencies instead of the low ones.
+    high: bool,
     /// Cutoff in Hz at the start.
     cutoff: f64,
     /// Cutoff at the end of the glide as a multiple of the one at the start; 1 holds it still.
@@ -31,7 +33,7 @@ pub struct Filter {
 }
 
 impl Filter {
-    /// Reads the settings from the merged options. A cutoff of 0 means no filter.
+    /// Reads the low-pass filter from the merged options. A cutoff of 0 means no filter.
     ///
     /// The cutoff glides for the whole `duration` unless the options give a time.
     ///
@@ -70,6 +72,7 @@ impl Filter {
             return Ok(None);
         }
         Ok(Some(Self {
+            high: false,
             cutoff,
             glide: end / cutoff,
             glide_secs,
@@ -78,6 +81,29 @@ impl Filter {
             state: [[0.0; 2]; 2],
             volume,
             excess: 1.0,
+        }))
+    }
+
+    /// Reads the high-pass filter from the merged options. It has no resonance and never glides, and
+    /// a low-cut of 0 means no filter.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if the frequency is out of range.
+    pub fn low_cut(
+        options: &Options,
+        volume: f64,
+        rate: SampleRate,
+    ) -> Result<Option<Self>, String> {
+        let options = Options {
+            cutoff: options.low_cut,
+            ..Options::default()
+        };
+        let filter = Self::new(&options, volume, 1.0, rate);
+        let filter = filter.map_err(|e| e.replace("cutoff", "low-cut"))?;
+        Ok(filter.map(|filter| Self {
+            high: true,
+            ..filter
         }))
     }
 
@@ -104,8 +130,12 @@ impl Filter {
             let low = low_state + step * band;
             *state = [2.0 * band - band_state, 2.0 * low - low_state];
 
-            self.excess = self.excess.max(low.abs() / self.volume);
-            *sample = low;
+            *sample = if self.high {
+                *sample - self.damping * band - low
+            } else {
+                low
+            };
+            self.excess = self.excess.max(sample.abs() / self.volume);
         }
         wave.map(|sample| sample / self.excess)
     }

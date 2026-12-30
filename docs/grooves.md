@@ -6,6 +6,7 @@ A groove is a TOML file with a tempo, a key, a chord sequence and any number of 
     tmbr groove grooves/night-drive.toml            # the same chords with a bass and an arpeggio
     tmbr groove grooves/slow-bells.toml             # slower, with an upright-style bass, bells and drum fills
     tmbr groove grooves/slow-beat.toml              # only the drums
+    tmbr groove grooves/simple-beat.toml            # the built-in kick, snare and hi-hat
     tmbr groove grooves/night-drive.toml -v 0.3     # quieter
 
 To change the music while it plays, use a [live session](playing.md) instead, where the same keys are edited one at a time.
@@ -108,10 +109,27 @@ Patterns of different lengths drift against each other, which suits ambient musi
 | `warm-pad` | Hollow, slow swell and fade, spread wide |
 | `round-bass` | Soft bass |
 | `glass` | Small, clear bell |
+| `kick` | Bass drum, for `pitch = 55` |
+| `snare` | Snare drum, for `pitch = 180` |
+| `hi-hat` | Closed hi-hat, for any `pitch`, as it has none |
 
 A note's `release` comes after its length in the pattern, so chords can overlap. That is why the pad flows from one chord into the next. In a single sound, `release` is part of the duration instead.
 
 `attack` is part of the note's length. `warm-pad` takes 2 seconds to swell, so give it notes of at least that long. A sound with `decay` still stops at the end of its note, so add `release` to let short notes ring. Without `cutoff-time`, a filter glide to `cutoff-end` lasts through the release too, so set it if the filter moves too slowly.
+
+### Percussion
+
+Drums don't follow the harmony, so their layers need `follow = "none"` and a `pitch` in Hz. Without them, the drum changes its pitch with every chord:
+
+    [layers.kick]
+    sound = "kick"
+    pattern = "1 ~ ~ 1 1 ~ ~ ~"
+    follow = "none"
+    pitch = 55
+
+- A lower `pitch` makes a kick or snare sound bigger.
+- For an open hi-hat, set `settings.decay = 0.8` and give it longer notes.
+- To make a snare softer, lower `settings.noise` or `settings.cutoff`.
 
 ### Your own sounds
 

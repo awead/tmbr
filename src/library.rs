@@ -179,7 +179,7 @@ pub mod tests {
         fs::write(directory.join("outside.toml"), "cutoff = 123").unwrap();
         assert!(library.sound("../outside").is_err());
         let error = library.sound("nothing").err().unwrap();
-        assert!(error.ends_with("glass, my-pad, round-bass, warm-pad"));
+        assert!(error.ends_with("glass, hi-hat, kick, my-pad, round-bass, snare, warm-pad"));
         fs::remove_dir_all(directory).unwrap();
     }
 
