@@ -1,7 +1,7 @@
 # Chords that leave the key, with a pad whose voices move smoothly between them.
 tempo = 84
 key = "A minor"
-chords = "<1 _ 4min7 _ b2major _ 5dom7 _>"    # Am, Dm7, Bb and E7, two bars each
+chords = "<1min9 _ 4dom13 _ b2maj7add#11 _ 5dom7addb9 _>"
 
 [layers.pad]
 sound = "warm-pad"
