@@ -48,6 +48,9 @@ pub struct Layer {
     pub settings: Options,
     /// What it plays.
     pub pattern: Pattern,
+    /// What the loudness of each note is multiplied with, in a loop of its own.
+    #[serde(default = "default_accents")]
+    accents: Pattern<f64>,
     /// Octave of step 1, numbered as on a piano.
     #[serde(default = "default_octave")]
     octave: i32,
@@ -65,6 +68,14 @@ pub struct Layer {
     /// The bar in which the pattern begins with its first entry, counted from 0.
     #[serde(skip)]
     since: u64,
+    /// The bar in which the accents begin with their first entry, counted from 0.
+    #[serde(skip)]
+    accents_since: u64,
+}
+
+/// Returns accents that leave every note at the layer's level.
+fn default_accents() -> Pattern<f64> {
+    Pattern::try_from("1".to_string()).expect("a valid pattern")
 }
 
 /// Returns the octave of a layer that doesn't set one.
@@ -133,6 +144,8 @@ pub struct Note<'a> {
     pub start: f64,
     /// How long they last in bars.
     pub length: f64,
+    /// What their loudness is multiplied with, 0 to 1.
+    pub accent: f64,
     /// Their pitches in Hz.
     pub pitches: Vec<f64>,
 }
@@ -193,7 +206,9 @@ impl Arrangement {
     /// Lets every pattern and the chord sequence begin in a bar.
     pub fn begin(&mut self, bar: u64) {
         self.chords_since = bar;
-        self.layers.values_mut().for_each(|layer| layer.since = bar);
+        for layer in self.layers.values_mut() {
+            (layer.since, layer.accents_since) = (bar, bar);
+        }
     }
 
     /// Returns the options of the sound that a layer started from, if it has this name.
@@ -228,13 +243,16 @@ impl Arrangement {
         self.chords_since = if same { before.chords_since } else { bar };
         for (name, layer) in &mut self.layers {
             let old = before.layers.get(name);
-            let old = old.filter(|old| old.pattern == layer.pattern);
-            layer.since = old.map_or(bar, |old| old.since);
+            let pattern = old.filter(|old| old.pattern == layer.pattern);
+            layer.since = pattern.map_or(bar, |old| old.since);
+            let accents = old.filter(|old| old.accents == layer.accents);
+            layer.accents_since = accents.map_or(bar, |old| old.accents_since);
         }
     }
 
     /// Returns whether a layer plays the same notes with the same sound as before. Its loudness
-    /// doesn't matter, but the length of a bar does, because it sets how long notes last.
+    /// doesn't matter, nor do its accents, which only count when a note starts. The length of a bar
+    /// does, because it sets how long notes last.
     pub fn plays_the_same(&self, before: &Self, name: &str) -> bool {
         let (Some(new), Some(old)) = (self.layers.get(name), before.layers.get(name)) else {
             return false;
@@ -277,13 +295,14 @@ impl Arrangement {
 
     /// Returns the notes that start in a bar, counted from 0.
     ///
-    /// A note keeps the chord it starts on. In the layers named in `restart`, notes held from an
-    /// earlier bar start again.
+    /// A note keeps the chord and the accent it starts on. In the layers named in `restart`, notes
+    /// held from an earlier bar start again.
     pub fn notes(&self, bar: u64, restart: &[String]) -> Vec<Note<'_>> {
         let chords = self.chords.events(bar - self.chords_since);
         let mut notes: Vec<Note> = Vec::new();
         for (name, layer) in &self.layers {
             let first = notes.len();
+            let accents = layer.accents.events(bar - layer.accents_since);
             for mut event in layer.pattern.events(bar - layer.since) {
                 if !event.starts_here() {
                     if !(restart.contains(name) && event.sounds_at(0.0)) {
@@ -295,6 +314,7 @@ impl Arrangement {
                 let chord = chords.iter().find(|chord| chord.sounds_at(event.start));
                 let chord = chord.expect("chords have no rests").step;
                 let pitch = self.pitch(layer, event.step, chord);
+                let accent = accents.iter().find(|accent| accent.sounds_at(event.start));
                 let together =
                     |note: &&mut Note| (note.start, note.length) == (event.start, event.length);
                 match notes[first..].iter_mut().find(together) {
@@ -304,6 +324,7 @@ impl Arrangement {
                         layer,
                         start: event.start,
                         length: event.length,
+                        accent: accent.expect("accents have no rests").step,
                         pitches: vec![pitch],
                     }),
                 }
@@ -419,6 +440,9 @@ impl Layer {
         }
         if !(0.0..=1.0).contains(&self.level) {
             return Err("level must be between 0.0 and 1.0".into());
+        }
+        if !self.accents.is_single() {
+            return Err("accents can't use ~ or , ; use 0 for a silent note".into());
         }
         if self.pitch.is_some() != (self.follow == Follow::None) {
             return Err("pitch and follow = \"none\" need each other".into());
@@ -609,6 +633,44 @@ pub mod tests {
         assert_eq!((notes[0].start, notes[0].length), (0.0, 2.0));
     }
 
+    /// A note takes the accent that it starts on, whatever the two loops' lengths, and so does a
+    /// chord. A held note that starts again takes the one of that moment.
+    #[test]
+    fn notes_take_their_accents() {
+        let accents = |layer: &str, bar, restart: &[String]| -> Vec<f64> {
+            let arrangement = one_layer("", layer).unwrap();
+            let notes = arrangement.notes(bar, restart);
+            notes.iter().map(|note| note.accent).collect()
+        };
+        let all = |layer: &str, bar| accents(layer, bar, &[]);
+        assert_eq!(all("pattern = \"1 1\"", 0), [1.0, 1.0]);
+        let hat = "pattern = \"1 1 1 1 1 1\"\naccents = \"1 0.5 <0.2 0>\"";
+        assert_eq!(all(hat, 0), [1.0, 1.0, 0.5, 0.5, 0.2, 0.2]);
+        assert_eq!(all(hat, 1), [1.0, 1.0, 0.5, 0.5, 0.0, 0.0]);
+        let chord = "pattern = \"~ [1,3]\"\naccents = \"1 0.5\"";
+        assert_eq!(all(chord, 0), [0.5]);
+        let held = "pattern = \"<1 _>\"\naccents = \"<1 0.5>\"";
+        assert_eq!(accents(held, 1, &["a".to_string()]), [0.5]);
+    }
+
+    /// New accents begin where they land and leave the notes alone, and new notes leave them alone.
+    #[test]
+    fn accents_loop_by_themselves() {
+        let read = |layer: &str| one_layer("", layer).unwrap();
+        let old = read("pattern = \"<1 2>\"\naccents = \"<1 0.5>\"");
+        let at = |new: &Arrangement, bar| {
+            let note = &new.notes(bar, &[])[0];
+            (note.pitches[0].round(), note.accent)
+        };
+        let mut accents = read("pattern = \"<1 2>\"\naccents = \"<0.8 0.3>\"");
+        accents.follow_on(&old, 3);
+        assert_eq!(at(&accents, 3), (247.0, 0.8));
+        assert!(accents.plays_the_same(&old, "a"));
+        let mut pattern = read("pattern = \"<3 1>\"\naccents = \"<0.8 0.3>\"");
+        pattern.follow_on(&accents, 4);
+        assert_eq!(at(&pattern, 4), (262.0, 0.3));
+    }
+
     /// A muted layer keeps its notes, so it can come back in the middle of one.
     #[test]
     fn mute_silences_a_layer() {
@@ -637,6 +699,9 @@ pub mod tests {
             "pattern = \"1\"\nsound = \"nothing\"",
             "pattern = \"1\"\noctave = 10",
             "pattern = \"1\"\nlevel = 1.1",
+            "pattern = \"1\"\naccents = \"2\"",
+            "pattern = \"1\"\naccents = \"1 ~\"",
+            "pattern = \"1\"\naccents = \"[1,0.5]\"",
             "pattern = \"1\"\npitch = 60",
             "pattern = \"1\"\nfollow = \"none\"",
             "pattern = \"1\"\nsettings.volume = 1",
