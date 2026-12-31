@@ -6,8 +6,8 @@ mod music;
 pub mod notation;
 
 use crate::sound::Options;
-use music::{Key, Step, Tuning};
-use notation::{EPSILON, Event, Pattern};
+use music::{Chord, Key, Step, Tuning, Voices};
+use notation::{EPSILON, Event, Pattern, Play, common_multiple};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use toml::{Table, Value};
@@ -17,6 +17,9 @@ const REPLACES: [(&str, &[&str]); 2] = [
     ("levels", &["overtones", "rolloff"]),
     ("ratios", &["overtones", "harmonics", "inharmonicity"]),
 ];
+
+/// The most bars over which voices are led before they begin again, so that a bar is quick to find.
+const MAX_LED: u64 = 64;
 
 /// The share of a pair of notes that the first one gets without swing.
 const STRAIGHT: f64 = 0.5;
@@ -28,7 +31,7 @@ pub type FindSound<'a> = &'a dyn Fn(&str, &str) -> Result<Options, String>;
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Follow {
-    /// The current chord, staying in the key.
+    /// The current chord.
     #[default]
     Chords,
     /// The key, whatever the chord.
@@ -121,9 +124,9 @@ pub struct Arrangement {
     /// Whether notes outside the key are refused.
     #[serde(default)]
     strict: bool,
-    /// The chord sequence, as steps of the key.
+    /// The chord sequence, as steps of the key and types of chords.
     #[serde(default = "default_chords")]
-    chords: Pattern,
+    chords: Pattern<Chord>,
     /// The bar in which the chord sequence begins with its first entry, counted from 0.
     #[serde(skip)]
     chords_since: u64,
@@ -164,7 +167,7 @@ fn default_reference() -> f64 {
 }
 
 /// Returns a chord sequence that stays on the first chord.
-fn default_chords() -> Pattern {
+fn default_chords() -> Pattern<Chord> {
     Pattern::try_from("1".to_string()).expect("a valid pattern")
 }
 
@@ -231,8 +234,11 @@ impl Arrangement {
         if !(400.0..=480.0).contains(&self.reference) {
             return Err("reference must be between 400 and 480 Hz".into());
         }
-        if !self.chords.is_chord_sequence() {
-            return Err("chords can't use ~ , b or #".into());
+        if !self.chords.is_single() {
+            return Err("chords can't use ~ or ,".into());
+        }
+        if self.strict && !self.chords.steps().iter().all(|c| c.is_in(self.key)) {
+            return Err("strict is on, so chords can't have notes outside the key".into());
         }
         check_swing(self.swing, self.swing_grid)
     }
@@ -350,23 +356,113 @@ impl Arrangement {
     }
 
     /// Returns the pitch in Hz of a layer's step over a chord.
-    fn pitch(&self, layer: &Layer, step: Step, chord: Step) -> f64 {
+    fn pitch(&self, layer: &Layer, step: Step, chord: Chord) -> f64 {
         let step = match layer.follow {
-            Follow::Chords => step.over(chord),
+            Follow::Chords => step.over(chord, self.key),
             Follow::Key | Follow::None => step,
         };
+        self.hz(layer, step)
+    }
+
+    /// Returns the pitch in Hz of a layer's step, wherever the chord is.
+    fn hz(&self, layer: &Layer, step: Step) -> f64 {
         let hz = || step.hz(self.key, layer.octave, self.tuning, self.reference);
         layer.pitch.unwrap_or_else(hz)
     }
 
     /// Returns every pitch in Hz that a layer can play, over any of the chords.
+    ///
+    /// Of the pitches that led voices can reach, these are the outermost, or some beyond them.
     pub fn pitches(&self, layer: &Layer) -> Vec<f64> {
         let chords = self.chords.steps();
-        let steps = layer.pattern.steps().into_iter();
-        steps
-            .flat_map(|step| chords.iter().map(move |&chord| (step, chord)))
-            .map(|(step, chord)| self.pitch(layer, step, chord))
-            .collect()
+        let steps = layer.pattern.steps();
+        let mut pitches = Vec::new();
+        for chord in chords {
+            let written = steps.iter().filter_map(|step| match step {
+                Play::Step(step) => Some(*step),
+                Play::Chord => None,
+            });
+            pitches.extend(written.clone().map(|step| self.pitch(layer, step, chord)));
+            if steps.contains(&Play::Chord) {
+                let written = written.map(|step| step.over(chord, self.key));
+                let began = Voices::new(self.home().chain(written), self.key);
+                pitches.extend(began.range().map(|step| self.hz(layer, step)));
+            }
+        }
+        pitches
+    }
+
+    /// Returns where voices begin if no chord is written out: on the key's own chord, with as many
+    /// notes as the largest chord of the sequence.
+    fn home(&self) -> impl Iterator<Item = Step> {
+        let sizes = self.chords.steps().into_iter().map(Chord::size);
+        let count = sizes.max().expect("a pattern has entries");
+        let numbers = [1, 3, 5, 8].into_iter().take(count);
+        numbers.map(|number| Step { number, shift: 0 })
+    }
+
+    /// Returns the most notes that `chord` can play in a layer.
+    pub fn most_voices(&self, layer: &Layer) -> usize {
+        let written = (0..layer.pattern.period()).flat_map(|bar| {
+            let events = together(self.starting(layer, layer.since + bar, false));
+            events.into_iter().map(|events| events.len())
+        });
+        written.fold(self.home().count(), usize::max)
+    }
+
+    /// Returns the entries of a layer that start in a bar. With `restart`, those held from an earlier
+    /// bar start again.
+    fn starting(&self, layer: &Layer, bar: u64, restart: bool) -> Vec<Event> {
+        let mut events = layer.pattern.events(bar - layer.since);
+        events.retain_mut(|event| {
+            let held = restart && !event.starts_here() && event.sounds_at(0.0);
+            if held {
+                event.length += event.start;
+                event.start = 0.0;
+            }
+            held || event.starts_here()
+        });
+        events
+    }
+
+    /// Returns the chord at a time in a bar.
+    fn chord_at(&self, bar: u64, time: f64) -> Chord {
+        let chords = self.chords.events(bar - self.chords_since);
+        let chord = chords.iter().find(|chord| chord.sounds_at(time));
+        chord.expect("chords have no rests").step
+    }
+
+    /// Returns the notes of each `chord` that starts in a bar, and when it does.
+    ///
+    /// The voices are led there from the bar in which the pattern and the chords last began together,
+    /// so a loop sounds the same each time. A chord that is written out sets the voices.
+    fn led(&self, layer: &Layer, bar: u64, restart: bool) -> Vec<(f64, Vec<Step>)> {
+        let mut found = Vec::new();
+        if !layer.pattern.steps().contains(&Play::Chord) {
+            return found;
+        }
+        let began = layer.since.max(self.chords_since);
+        let bars = common_multiple(layer.pattern.period(), self.chords.period()).min(MAX_LED);
+        let mut voices = Voices::new(self.home(), self.key);
+        for now in bar - (bar - began) % bars..=bar {
+            for events in together(self.starting(layer, now, restart && now == bar)) {
+                let start = events[0].start;
+                let chord = self.chord_at(now, start);
+                if events.iter().any(|event| event.step == Play::Chord) {
+                    let notes = voices.lead(chord, self.key);
+                    if now == bar {
+                        found.push((start, notes));
+                    }
+                } else if events.len() > 1 {
+                    let written = events.iter().filter_map(|event| match event.step {
+                        Play::Step(step) => Some(step.over(chord, self.key)),
+                        Play::Chord => None,
+                    });
+                    voices = Voices::new(written, self.key);
+                }
+            }
+        }
+        found
     }
 
     /// Returns the notes that start in a bar, counted from 0.
@@ -375,40 +471,53 @@ impl Arrangement {
     /// held from an earlier bar start again. Swing comes last, so it moves no note to another chord
     /// or accent.
     pub fn notes(&self, bar: u64, restart: &[String]) -> Vec<Note<'_>> {
-        let chords = self.chords.events(bar - self.chords_since);
         let mut notes: Vec<Note> = Vec::new();
         for (name, layer) in &self.layers {
             let first = notes.len();
             let accents = layer.accents.events(bar - layer.accents_since);
-            for mut event in layer.pattern.events(bar - layer.since) {
-                if !event.starts_here() {
-                    if !(restart.contains(name) && event.sounds_at(0.0)) {
-                        continue;
+            let restart = restart.contains(name);
+            let led = self.led(layer, bar, restart);
+            for event in self.starting(layer, bar, restart) {
+                let pitches = match event.step {
+                    Play::Step(step) => {
+                        vec![self.pitch(layer, step, self.chord_at(bar, event.start))]
                     }
-                    event.length += event.start;
-                    event.start = 0.0;
-                }
-                let chord = chords.iter().find(|chord| chord.sounds_at(event.start));
-                let chord = chord.expect("chords have no rests").step;
-                let pitch = self.pitch(layer, event.step, chord);
+                    Play::Chord => {
+                        let led = led.iter().find(|(start, _)| at_once(*start, event.start));
+                        let (_, steps) = led.expect("every chord is led");
+                        steps.iter().map(|&step| self.hz(layer, step)).collect()
+                    }
+                };
                 let accent = accents.iter().find(|accent| accent.sounds_at(event.start));
                 let (start, length) = self.times(layer, &event);
                 let together = |note: &&mut Note| (note.start, note.length) == (start, length);
                 match notes[first..].iter_mut().find(together) {
-                    Some(note) => note.pitches.push(pitch),
+                    Some(note) => note.pitches.extend(pitches),
                     None => notes.push(Note {
                         name,
                         layer,
                         start,
                         length,
                         accent: accent.expect("accents have no rests").step,
-                        pitches: vec![pitch],
+                        pitches,
                     }),
                 }
             }
         }
         notes
     }
+}
+
+/// Returns whether two times in bars are the same, apart from rounding.
+fn at_once(a: f64, b: f64) -> bool {
+    (a - b).abs() < EPSILON
+}
+
+/// Returns the entries that start together, in the order they are written, for each time in turn.
+fn together(mut events: Vec<Event>) -> Vec<Vec<Event>> {
+    events.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let groups = events.chunk_by(|a, b| at_once(a.start, b.start));
+    groups.map(<[Event]>::to_vec).collect()
 }
 
 /// Returns an error of the TOML library in one line.
@@ -525,7 +634,12 @@ impl Layer {
         if self.pitch.is_some() != (self.follow == Follow::None) {
             return Err("pitch and follow = \"none\" need each other".into());
         }
-        if strict && self.pattern.steps().iter().any(|step| step.shift != 0) {
+        let steps = self.pattern.steps();
+        if self.follow != Follow::Chords && steps.contains(&Play::Chord) {
+            return Err("`chord` in a pattern needs follow = \"chords\"".into());
+        }
+        let shifted = |step: &Play| matches!(step, Play::Step(step) if step.shift != 0);
+        if strict && steps.iter().any(shifted) {
             return Err("strict doesn't allow b or # in a pattern".into());
         }
         if let Some(sound) = &self.sound {
@@ -580,6 +694,78 @@ pub mod tests {
             pitches(&one_layer(chords, &none).unwrap(), 1),
             [[60.0, 60.0]]
         );
+    }
+
+    /// Steps 1, 3, 5 and 7 are the notes of the chord, in the key or not, and the steps between them
+    /// stay in the key. `b` and `#` count from there, and other layers don't notice.
+    #[test]
+    fn chords_can_leave_the_key() {
+        let chords = "chords = \"<5 5dom7 b2major 1sus4 b1dim7>\"";
+        let read = |layer: &str| one_layer(chords, layer).unwrap();
+        let seventh = read("pattern = \"[1,3,5,7,10]\"");
+        assert_eq!(pitches(&seventh, 0), [[330.0, 392.0, 494.0, 587.0, 784.0]]);
+        assert_eq!(pitches(&seventh, 1), [[330.0, 415.0, 494.0, 587.0, 831.0]]);
+        assert_eq!(pitches(&seventh, 2), [[233.0, 294.0, 349.0, 440.0, 587.0]]);
+        assert_eq!(pitches(&seventh, 3), [[220.0, 294.0, 330.0, 392.0, 587.0]]);
+        assert_eq!(pitches(&seventh, 4), [[208.0, 247.0, 294.0, 349.0, 494.0]]);
+        let between = read("pattern = \"[2,4,6,b3]\"");
+        assert_eq!(pitches(&between, 2), [[262.0, 330.0, 392.0, 277.0]]);
+        let key = read("pattern = \"[1,3]\"\nfollow = \"key\"");
+        assert_eq!(pitches(&key, 2), [[220.0, 262.0]]);
+    }
+
+    /// Each voice goes to the nearest note of the next chord, and the loop begins the same each time.
+    /// A seventh anywhere in the sequence gives it a fourth voice.
+    #[test]
+    fn chords_are_led() {
+        let led = one_layer("chords = \"<1 6 3 7>\"", "pattern = \"chord\"").unwrap();
+        let am = [[220.0, 262.0, 330.0]];
+        assert_eq!(pitches(&led, 0), am);
+        assert_eq!(pitches(&led, 1), [[220.0, 262.0, 349.0]]);
+        assert_eq!(pitches(&led, 2), [[196.0, 262.0, 330.0]]);
+        assert_eq!(pitches(&led, 3), [[196.0, 247.0, 294.0]]);
+        assert_eq!(pitches(&led, 4), am);
+        let sevenths = one_layer("chords = \"<1 5dom7>\"", "pattern = \"chord\"").unwrap();
+        assert_eq!(pitches(&sevenths, 0), [[220.0, 262.0, 330.0, 440.0]]);
+        assert_eq!(pitches(&sevenths, 1), [[247.0, 294.0, 330.0, 415.0]]);
+    }
+
+    /// A chord that is written out plays as it is, and its notes are the voices of those after it,
+    /// in the same order. Single notes and other layers don't change that.
+    #[test]
+    fn written_chords_set_the_voices() {
+        let top = "chords = \"<1 6>\"";
+        let read = |pattern: &str| one_layer(top, &format!("pattern = \"{pattern}\"")).unwrap();
+        let led = read("<[10,1,5] chord>");
+        assert_eq!(pitches(&led, 0), [[523.0, 220.0, 330.0]]);
+        assert_eq!(pitches(&led, 1), [[523.0, 220.0, 349.0]]);
+        let melody = read("<[[10,1,5] 8] chord>");
+        assert_eq!(pitches(&melody, 1), pitches(&led, 1));
+        let written = read("<[1,3,5] [1,3,5]>");
+        assert_eq!(pitches(&written, 1), [[349.0, 440.0, 523.0]]);
+        let both = read("<[1,3,5] [chord,8]>");
+        assert_eq!(pitches(&both, 1), [[220.0, 262.0, 349.0, 698.0]]);
+    }
+
+    /// A held chord that starts again, and one whose loops began in different bars, can be found.
+    #[test]
+    fn led_chords_can_start_again() {
+        let mut led = one_layer("chords = \"<1 6>\"", "pattern = \"<chord _ chord>\"").unwrap();
+        led.chords_since = 3;
+        led.layers.get_mut("a").unwrap().since = 2;
+        assert_eq!(led.notes(3, &["a".to_string()])[0].pitches.len(), 3);
+        assert!((3..200).all(|bar| led.notes(bar, &[]).iter().all(|n| n.pitches.len() == 3)));
+    }
+
+    /// Strict allows a type of chord if all of its notes are in the key.
+    #[test]
+    fn strict_checks_the_chords() {
+        let strict = |chords: &str| {
+            let top = format!("strict = true\nchords = \"{chords}\"");
+            one_layer(&top, "pattern = \"[1,3,5,7]\"").is_ok()
+        };
+        assert!(strict("<1 1min7 7dom7 5sus4>"));
+        assert!(!strict("5major") && !strict("b2maj7"));
     }
 
     /// The second note starts as the chord changes, and the held note keeps its chord.
@@ -823,6 +1009,8 @@ pub mod tests {
             "beats = 0",
             "reference = 300",
             "chords = \"1 ~\"",
+            "chords = \"[1,3]\"",
+            "chords = \"b7\"",
             "tuning = \"odd\"",
             "nonsense = 1",
             "swing = 0.4",
@@ -844,6 +1032,8 @@ pub mod tests {
             "pattern = \"1\"\naccents = \"[1,0.5]\"",
             "pattern = \"1\"\npitch = 60",
             "pattern = \"1\"\nfollow = \"none\"",
+            "pattern = \"chord\"\nfollow = \"key\"",
+            "pattern = \"chord\"\nfollow = \"none\"\npitch = 60",
             "pattern = \"1\"\nsettings.volume = 1",
             "pattern = \"1\"\nsettings = { levels = [1], rolloff = 1 }",
         ] {

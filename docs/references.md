@@ -8,7 +8,11 @@ The web pages behind the facts and formulas in `tmbr`, and where each is used. E
 |---|---|---|
 | [TidalCycles: mini-notation](https://tidalcycles.org/docs/reference/mini_notation/) | What `~`, `_`, `[ ]`, `,` and `< >` mean | `src/arrangement/notation.rs`, [Grooves](grooves.md#patterns) |
 | [Tidal's source code](https://github.com/tidalcycles/Tidal) | Details the page leaves out, such as `_` inside `< >` | `src/arrangement/notation.rs` |
-| [Nashville Number System](https://en.wikipedia.org/wiki/Nashville_Number_System) | Writing chords as numbers. `tmbr` differs: it counts within the key you choose, also in minor, and the key sets the type of each chord | [Grooves](grooves.md#patterns) |
+| [Nashville Number System](https://en.wikipedia.org/wiki/Nashville_Number_System) | Writing chords as numbers. `tmbr` differs: it counts within the key you choose, also in minor, and the key sets the type of each chord that has none | [Grooves](grooves.md#patterns) |
+| [Triads](https://en.wikipedia.org/wiki/Triad_(music)) | The semitones of major, minor, diminished and augmented chords. Opened on 2026-12-31 | `CHORDS` in `src/arrangement/music.rs`, [Grooves](grooves.md#chords) |
+| [Seventh chords](https://en.wikipedia.org/wiki/Seventh_chord) | The intervals of the six seventh chords. Only those of the dominant seventh are given in semitones; the others are converted. Opened on 2026-12-31 | `CHORDS` in `src/arrangement/music.rs`, [Grooves](grooves.md#chords) |
+| [Suspended chords](https://en.wikipedia.org/wiki/Suspended_chord) | A major second or a perfect fourth in place of the third. Opened on 2026-12-31 | `CHORDS` in `src/arrangement/music.rs`, [Grooves](grooves.md#chords) |
+| [Voice leading](https://en.wikipedia.org/wiki/Voice_leading) | Each voice moves the shortest distance possible, and keeps notes that two chords share. Opened on 2026-12-31 | `Voices::lead` in `src/arrangement/music.rs`, [Grooves](grooves.md#voice-leading) |
 | [Modes](https://en.wikipedia.org/wiki/Mode_(music)) | The steps of the seven modes | `MODES` in `src/arrangement/music.rs` |
 | [Five-limit tuning](https://en.wikipedia.org/wiki/Five-limit_tuning) | The twelve pure ratios: the page's asymmetric scale | `PURE` in `src/arrangement/music.rs` |
 | [Note names and frequencies](https://newt.phys.unsw.edu.au/jw/notes.html) | A = 440 Hz and twelve equal semitones | `Step::hz` in `src/arrangement/music.rs` |
@@ -55,6 +59,8 @@ The web pages behind the facts and formulas in `tmbr`, and where each is used. E
 - **Recipes and built-in sounds:** apart from the ratios above, their settings are guesses at what sounds right, not measurements of instruments.
 - **Defaults and limits:** choices made for `tmbr`, such as the stereo spread of 0.5. The limit of 1000 sine waves, counting an FM partial as three, a filter as three and its wobble as two more, drive as 32, and vibrato, tremolo and a pitch glide together as three, come from measuring one Mac.
 - **The session's window:** the `stty` options and the codes that clear the terminal are from general knowledge, and were tried on macOS.
+- **Chords:** that the steps between the notes of a chord stay in the key is a choice made for `tmbr`.
+- **Voice leading:** the reach of seven semitones, the cost of two voices on the same pitch, and beginning again after 64 bars are choices made for `tmbr`. That a bass sounds better on the root is general knowledge.
 - **Accents:** that 0.9 is less than 1 dB quieter than 1 is calculated. That a drum sounds brighter when it is hit harder is general knowledge.
 - **Swing:** how long the notes of a pair are, such as twice as long at 0.67, is calculated. Which values and grids suit which music is general knowledge.
 - **MIDI:** a note with a velocity of 0 counts as released is general knowledge. That macOS needs a run loop to find pedals plugged in later was measured.

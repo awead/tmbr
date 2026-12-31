@@ -5,7 +5,10 @@
 //! must take effect at once and so can't be done ahead.
 
 use crate::{
-    arrangement::{Arrangement, Layer, Note, notation::EPSILON},
+    arrangement::{
+        Arrangement, Layer, Note,
+        notation::{EPSILON, Play},
+    },
     sound::{Options, Tone},
 };
 use rodio::{ChannelCount, Sample, SampleRate, Source, mixer::Mixer};
@@ -430,13 +433,15 @@ fn most_at_once(arrangement: &Arrangement, layer: &Layer, ring: f64) -> Result<u
     if bars > MAX_BARS {
         return Err("its release is too long, or its pattern takes too many bars to repeat".into());
     }
+    let voices = arrangement.most_voices(layer) as i32;
     let mut changes = Vec::new();
     for bar in 0..bars as u64 {
         for event in pattern.events(bar).iter().filter(|e| e.starts_here()) {
             let (start, length) = arrangement.times(layer, event);
             let start = bar as f64 + start;
-            changes.push((start, 1));
-            changes.push((start + length + ring - EPSILON, -1));
+            let notes = if event.step == Play::Chord { voices } else { 1 };
+            changes.push((start, notes));
+            changes.push((start + length + ring - EPSILON, -notes));
         }
     }
     changes.sort_by(|a, b| a.partial_cmp(b).expect("times are numbers"));
@@ -906,6 +911,8 @@ mod tests {
         assert_eq!(swung(0.75, "1 1 1 1 1 1 1 1", 0.1), 3);
         assert_eq!(most("1 1 1 1", 1.1), 6);
         assert_eq!(most("<[1,3,5] _>", 1.0), 6);
+        assert_eq!(most("<chord _>", 1.0), 6);
+        assert_eq!(most("<[1,3,5,8,10] chord>", 0.0), 5);
     }
 
     /// A chord plays if each of its notes does, even where a steep rolloff makes them enormous.

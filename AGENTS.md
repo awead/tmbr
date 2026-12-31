@@ -31,7 +31,7 @@ Tests make no sound and need no audio device. Running the binary plays through t
   - `src/sound/stereo.rs`: `Stereo` places each partial between left and right.
 - `Tone` then generates samples lazily as a `rodio::Source`, so long durations use no extra memory.
 - `tmbr groove` and `tmbr session` go through these, where only the last knows about samples:
-  - `src/arrangement/music.rs`: `Step::hz` turns a step of a key into a frequency.
+  - `src/arrangement/music.rs`: `Step::over` places a step over a `Chord`, in the key or not, and `Step::hz` turns it into a frequency. `Voices` leads the notes of `chord` from chord to chord.
   - `src/arrangement/notation.rs`: `Pattern` reads the notation and says which notes a bar has, or which accents.
   - `src/arrangement.rs`: `Arrangement` is the groove file: key, chords, swing and layers. `times` says when a note sounds, with swing, so use it wherever notes are timed. `edited` applies edits to the file's content.
   - `src/engine.rs`: `Engine` keeps time, plays each note as a `Tone`, mixes them and makes changes on the bar. `Playback` is the audio thread's side: it plays finished blocks, sets the volume, limits the mix and fades it out. `Player` holds both together.
@@ -89,4 +89,5 @@ Docs must stay current with the code. A change to what a user can type, hear or 
 - Tests must not touch the user's own files: give `Library` a directory from `library::tests::directory`.
 - Call `window::restore` before the program exits during a session, or the terminal stays without echo.
 - A note in a groove lasts its length in the pattern plus the sound's release, so chords overlap. In a single sound the release is part of the duration.
+- `Arrangement::led` finds voices from the bar alone, and `Arrangement::pitches` must cover all they can reach, or the engine panics on a note `playable` never tried.
 - `playable` in `src/engine.rs` must refuse everything that can't be played, because the engine panics on it later. Every arrangement goes through it, as `Player::check`.
