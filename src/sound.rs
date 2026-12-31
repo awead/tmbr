@@ -597,7 +597,8 @@ impl Iterator for Tone {
     ///
     /// Left and right samples take turns, as rodio expects, and each pair is computed together.
     ///
-    /// The envelope comes after the filter, whose ringing would otherwise end in a click.
+    /// The envelope comes after the filter, whose ringing would otherwise end in a click. Partials
+    /// that don't decay skip the exponential, which takes about a fifth of their time.
     fn next(&mut self) -> Option<Self::Item> {
         if let Some(right) = self.right.take() {
             return Some(right);
@@ -622,7 +623,12 @@ impl Iterator for Tone {
         for ((&(hz, amplitude, decay_rate), modulator), (gains, start)) in partials {
             let clock = clock + start;
             let phase = TAU * hz * clock + modulator.phase(secs, clock);
-            let sample = amplitude * (-decay_rate * secs).exp() * phase.sin();
+            let fade = if decay_rate == 0.0 {
+                1.0
+            } else {
+                (-decay_rate * secs).exp()
+            };
+            let sample = amplitude * fade * phase.sin();
             wave[0] += sample * gains[0];
             wave[1] += sample * gains[1];
         }

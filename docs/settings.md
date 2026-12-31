@@ -121,7 +121,7 @@ How quickly overtones get quieter as they go up. Harmonic *n* has amplitude 1/*n
     tmbr -p 220 -o 20 -r 0.5
     tmbr -p 220 -o 20 -r 2
 
-Any value of 0 or more works. With [`ratios`](#ratios), the ratio takes the place of *n*, so partials below the pitch are louder than it. Cannot be combined with [`levels`](#levels).
+Any value of 0 or more works. With [`ratios`](#ratios), the ratio takes the place of *n*, so partials below the pitch are louder than it, up to 1000000 times. Cannot be combined with [`levels`](#levels).
 
 ## harmonics
 

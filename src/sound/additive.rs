@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 pub type Partial = (f64, f64, f64);
 
 /// Highest level. Levels are relative, so it limits nothing useful, but far greater ones would add
-/// up to infinity in a chord, although each note can be played alone.
+/// up to infinity in a chord, although each note can be played alone. A steep rolloff
+/// reaches it too, at ratios below 1.
 const MAX_LEVEL: f64 = 1e6;
 
 /// Which harmonics the overtones are taken from: every one, or only the odd or even ones.
@@ -147,7 +148,7 @@ impl Series {
                 };
                 let level = match &self.levels {
                     Some(levels) => levels[i as usize],
-                    None => n.powf(-self.rolloff),
+                    None => n.powf(-self.rolloff).min(MAX_LEVEL),
                 };
                 let ratio = n * stretch(n, self.inharmonicity);
                 (pitch * ratio, level, self.decay_rate * ratio)
