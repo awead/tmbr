@@ -8,6 +8,7 @@ A groove is a TOML file with a tempo, a key, a chord sequence and any number of 
     tmbr groove grooves/bright-bells.toml           # bright bells, a plucked arpeggio, bass and hi-hats
     tmbr groove grooves/acid-line.toml              # an overdriven bass line, a wide pad and a kick
     tmbr groove grooves/blues-shuffle.toml          # a twelve-bar blues with swing and accents
+    tmbr groove grooves/smooth-chords.toml          # chords outside the key, with smooth voice leading
     tmbr groove grooves/slow-beat.toml              # only the drums
     tmbr groove grooves/simple-beat.toml            # the built-in kick, snare and hi-hat
     tmbr groove grooves/night-drive.toml -v 0.3     # quieter

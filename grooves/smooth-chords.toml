@@ -1,0 +1,15 @@
+# Chords that leave the key, with a pad whose voices move smoothly between them.
+tempo = 84
+key = "A minor"
+chords = "<1 _ 4min7 _ b2major _ 5dom7 _>"    # Am, Dm7, Bb and E7, two bars each
+
+[layers.pad]
+sound = "warm-pad"
+pattern = "<chord _>"
+octave = 3
+level = 0.25
+
+[layers.bass]
+sound = "round-bass"
+pattern = "1 ~ ~ 1 5 ~ 8 ~"
+octave = 1
