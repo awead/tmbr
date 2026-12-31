@@ -1,0 +1,4 @@
+string = 1
+string-tone = 3000
+decay = 4
+release = 0.3

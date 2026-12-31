@@ -6,6 +6,7 @@ mod fm;
 mod movement;
 mod noise;
 mod stereo;
+mod string;
 mod subtractive;
 mod unison;
 
@@ -18,6 +19,7 @@ use rodio::{ChannelCount, SampleRate, Source};
 use serde::{Deserialize, Serialize};
 use std::{f64::consts::TAU, num::NonZero, time::Duration};
 use stereo::{Stereo, gains};
+use string::{PluckedString, Strings};
 use subtractive::{CutoffType, Filter};
 use unison::Unison;
 
@@ -38,10 +40,11 @@ const MOVEMENT_SINES: usize = 3;
 /// Fade at each end, so the tone doesn't start or stop with a click.
 const FADE_SECS: f64 = 0.01;
 /// The sounds that come with the program, by name.
-pub const BUILT_IN: [(&str, &str); 6] = [
+pub const BUILT_IN: [(&str, &str); 7] = [
     ("glass", include_str!("../sounds/glass.toml")),
     ("hi-hat", include_str!("../sounds/hi-hat.toml")),
     ("kick", include_str!("../sounds/kick.toml")),
+    ("pluck", include_str!("../sounds/pluck.toml")),
     ("round-bass", include_str!("../sounds/round-bass.toml")),
     ("snare", include_str!("../sounds/snare.toml")),
     ("warm-pad", include_str!("../sounds/warm-pad.toml")),
@@ -173,6 +176,16 @@ pub struct Options {
     /// 1 = only noise. It fades with decay [default: 0]
     #[arg(long)]
     pub noise: Option<f64>,
+
+    /// How much of the volume is a plucked string, like a guitar or harp: 0 = none, 1 = only the
+    /// string. It rings out with decay [default: 0]
+    #[arg(long)]
+    pub string: Option<f64>,
+
+    /// How bright the string rings: its overtones at this many Hz last half a second, higher ones
+    /// less. 1500 = soft, 10000 = metallic. Needs string [default: 4000]
+    #[arg(long)]
+    pub string_tone: Option<f64>,
 
     /// Overdrive the whole sound before it is filtered, like an amplifier turned up too far: 1 = warm,
     /// 3 = gritty, 10 = fuzz. 0 = clean [default: 0]
@@ -312,6 +325,8 @@ impl Options {
             pitch_start: self.pitch_start.or(file.pitch_start),
             pitch_time: self.pitch_time.or(file.pitch_time),
             noise: self.noise.or(file.noise),
+            string: self.string.or(file.string),
+            string_tone: self.string_tone.or(file.string_tone),
             drive: self.drive.or(file.drive),
             low_cut: self.low_cut.or(file.low_cut),
             cutoff: self.cutoff.or(file.cutoff),
@@ -358,6 +373,8 @@ pub struct Tone {
     ahead: f64,
     /// The noise that is added to the partials, if any.
     noise: Option<Noise>,
+    /// The plucked strings that are added too, one for each copy of each pitch.
+    strings: Vec<PluckedString>,
     /// The overdrive that the sum goes through, if any.
     drive: Option<Drive>,
     /// The filters that it goes through then, one after the other.
@@ -389,7 +406,7 @@ impl Tone {
     /// `rate` should be the device's own, because rodio's rate conversion distorts high partials.
     ///
     /// Partials that ever reach [`max_hz`] as the pitch moves are dropped. Amplitudes are then scaled to add up to the
-    /// volume in the louder channel, less the share of the noise, so the mix can never clip. FM only shifts phases, so it doesn't
+    /// volume in the louder channel, less the shares of the noise and the strings, so the mix can never clip. FM only shifts phases, so it doesn't
     /// change that, and the filter keeps to the volume itself.
     ///
     /// # Errors
@@ -405,7 +422,12 @@ impl Tone {
         let volume = options.volume.unwrap_or(0.3);
         let duration = options.duration.unwrap_or(2.0);
         let noise = Noise::new(&options, volume)?;
-        let tonal = 1.0 - options.noise.unwrap_or(0.0);
+        let strings = Strings::new(&options)?;
+        let string_share = strings.as_ref().map_or(0.0, |strings| strings.share);
+        let tonal = 1.0 - (options.noise.unwrap_or(0.0) + string_share);
+        if tonal < 0.0 {
+            return Err("noise and string must not add up to more than 1".into());
+        }
         let drive = Drive::new(&options, volume, rate)?;
         let low_cut = Filter::low_cut(&options, volume, rate)?;
         let cutoff = Filter::new(&options, volume, duration, rate)?;
@@ -420,11 +442,20 @@ impl Tone {
             None => max_hz(rate),
         };
         let max_hz = max_hz / movement.highest();
-        let highest_pitch = max_hz / unison.highest();
-        let reason = if movement.highest() * unison.highest() > 1.0 {
-            ", because vibrato, pitch-start or detune raises them"
-        } else {
-            ""
+        let highest_partial = max_hz / unison.highest();
+        let highest_pitch = match strings {
+            Some(_) => {
+                let raised = movement.highest() * unison.highest();
+                highest_partial.min(Strings::max_hz(rate) / raised)
+            }
+            None => highest_partial,
+        };
+        let raised = movement.highest() * unison.highest() > 1.0;
+        let reason = match (highest_pitch < highest_partial, raised) {
+            (true, true) => ", because of string, and vibrato, pitch-start or detune",
+            (true, false) => ", because of string",
+            (false, true) => ", because vibrato, pitch-start or detune raises them",
+            (false, false) => "",
         };
         if pitches.is_empty() || !pitches.iter().all(|&hz| hz >= MIN_HZ && hz < highest_pitch) {
             return Err(format!(
@@ -456,7 +487,7 @@ impl Tone {
         let (mut left, mut right) = (0.0, 0.0);
         for (i, &pitch) in audible {
             let pitch_place = stereo.pitch_place(i, pitches.len());
-            for (hz, amplitude, decay_rate) in series.partials(pitch, highest_pitch) {
+            for (hz, amplitude, decay_rate) in series.partials(pitch, highest_partial) {
                 let place = if hz > pitch {
                     stereo.overtone_place(pitch_place, amplitude)
                 } else {
@@ -477,11 +508,29 @@ impl Tone {
         let total = f64::max(left, right);
         if tonal > 0.0 && !(total.is_finite() && total > 0.0) {
             return Err(format!(
-                "nothing to play: at least one partial below {highest_pitch:.0} Hz needs a level above 0{reason}"
+                "nothing to play: at least one partial below {highest_partial:.0} Hz needs a level above 0{reason}"
             ));
         }
         for (_, amplitude, _) in &mut partials {
             *amplitude *= tonal * volume / total;
+        }
+
+        let mut plucked = Vec::new();
+        if let Some(strings) = strings {
+            let mut sides = Vec::new();
+            for (i, pitch) in pitches.iter().enumerate() {
+                let place = stereo.pitch_place(i, pitches.len());
+                for copy in unison.copies() {
+                    let side = gains(stereo.copy_place(place, copy.place));
+                    sides.push((pitch * copy.ratio, side));
+                }
+            }
+            let total = |side: usize| sides.iter().map(|(_, gains)| gains[side]).sum::<f64>();
+            let loudness = string_share * volume / total(0).max(total(1));
+            for (hz, gains) in sides {
+                let gains = gains.map(|gain| gain * loudness);
+                plucked.push(strings.pluck(hz, movement.lowest(), gains, rate));
+            }
         }
 
         Ok(Self {
@@ -492,6 +541,7 @@ impl Tone {
             movement,
             ahead: 0.0,
             noise,
+            strings: plucked,
             drive,
             filters: low_cut.into_iter().chain(cutoff).collect(),
             right: None,
@@ -507,7 +557,8 @@ impl Tone {
 
     /// Returns how many sine waves have to be computed for each sample, which is most of the work.
     /// A modulator is as much as [`MODULATOR_SINES`], noise about as much as one, each filter as
-    /// [`FILTER_SINES`], a wobble as [`WOBBLE_SINES`] more, and movement as [`MOVEMENT_SINES`].
+    /// [`FILTER_SINES`], a wobble as [`WOBBLE_SINES`] more, and movement as [`MOVEMENT_SINES`]. The
+    /// strings and the drive know their own.
     pub fn sines(&self) -> usize {
         let modulated = self.modulators.iter().filter(|m| m.is_active()).count();
         let noise = usize::from(self.noise.is_some());
@@ -515,7 +566,9 @@ impl Tone {
         let wobbling = self.filters.iter().filter(|f| f.wobbles()).count();
         let filters = FILTER_SINES * self.filters.len() + WOBBLE_SINES * wobbling;
         let drive = self.drive.as_ref().map_or(0, Drive::sines);
-        self.partials.len() + MODULATOR_SINES * modulated + noise + movement + drive + filters
+        let strings = self.strings.len() * PluckedString::sines(self.movement.moves_pitch());
+        let waves = self.partials.len() + MODULATOR_SINES * modulated;
+        waves + noise + strings + movement + drive + filters
     }
 
     /// Returns the volume at the current position, from 0 to 1, as set by attack, sustain and
@@ -555,9 +608,11 @@ impl Iterator for Tone {
         let secs = self.position as f64 / f64::from(self.rate.get());
         let clock = secs + self.ahead;
         let mut envelope = self.envelope();
+        let mut pitch = 1.0;
         if self.movement.is_active() {
             envelope *= self.movement.loudness(secs);
-            self.ahead += (self.movement.pitch(secs) - 1.0) / f64::from(self.rate.get());
+            pitch = self.movement.pitch(secs);
+            self.ahead += (pitch - 1.0) / f64::from(self.rate.get());
         }
         self.position += 1;
 
@@ -574,6 +629,10 @@ impl Iterator for Tone {
         if let Some(noise) = &mut self.noise {
             let sample = noise.sample(secs);
             wave = wave.map(|side| side + sample);
+        }
+        for string in &mut self.strings {
+            let [left, right] = string.sample(pitch);
+            wave = [wave[0] + left, wave[1] + right];
         }
         if let Some(drive) = &mut self.drive {
             wave = drive.apply(wave);
@@ -671,7 +730,10 @@ mod tests {
             };
             let mut tone = Tone::new(options, rate(RATE)).unwrap();
             if let Some(noise) = &mut tone.noise {
-                noise.state = 1;
+                noise.random.0 = 1;
+            }
+            for string in &mut tone.strings {
+                string.random.0 = 1;
             }
             let samples = tone.zip(0..);
             let weighted = samples.map(|(s, i)| f64::from(s) * f64::from(i % 101));
@@ -681,6 +743,7 @@ mod tests {
             ("glass", 121.7294, 1281.7936),
             ("hi-hat", -82.7162, -87.0577),
             ("kick", 760.9360, 655.8956),
+            ("pluck", -175.8488, -8919.0611),
             ("round-bass", -68.5138, 52.6449),
             ("snare", 595.0625, 577.7296),
             ("warm-pad", 0.1614, 0.2782),
@@ -729,6 +792,8 @@ mod tests {
             pitch_start: Some(1.0),
             pitch_time: Some(1.0),
             noise: Some(0.5),
+            string: Some(0.2),
+            string_tone: Some(3000.0),
             drive: Some(2.0),
             low_cut: Some(100.0),
             cutoff: Some(500.0),
@@ -1124,6 +1189,150 @@ mod tests {
         for (secs, expected) in [(0.99, 0.8), (0.24, 0.5), (0.49, 0.2)] {
             let peak = peak(&samples, secs);
             assert!((peak - expected).abs() < 0.03, "{secs}: {peak}");
+        }
+    }
+
+    /// Between any two samples in the middle, no frequency gets louder. That is only proven for fewer
+    /// taps, so it is tried out here.
+    #[test]
+    fn strings_cannot_build_up() {
+        for place in 0..=100 {
+            let taps = string::lagrange(3.0 + f64::from(place) / 100.0);
+            for angle in (0..=1000).map(|i| f64::from(i) * TAU / 2000.0) {
+                let (mut x, mut y) = (0.0, 0.0);
+                for (i, tap) in taps.iter().enumerate() {
+                    x += tap * (angle * i as f64).cos();
+                    y += tap * (angle * i as f64).sin();
+                }
+                assert!(x.hypot(y) < 1.0 + 1e-12, "{place}, {angle}: {}", x.hypot(y));
+            }
+        }
+    }
+
+    /// A string is in tune within about a cent at every rate, also after a glide.
+    #[test]
+    fn strings_are_in_tune() {
+        for hz in [44_100, 48_000, 192_000] {
+            for (pitch, more) in [
+                (55.0, ""),
+                (440.0, "--string-tone 1000"),
+                (3000.0, ""),
+                (220.0, "--pitch-start -12 --pitch-time 0.1"),
+            ] {
+                let cli = format!("tmbr -p {pitch} --string 1 -d 1.3 {more}");
+                let args = Args::parse_from(cli.split_whitespace());
+                let samples = left(Tone::new(args.options, rate(hz)).unwrap());
+                let samples = &samples[hz as usize / 5..][..hz as usize];
+                let level = |cents: f64| level(samples, pitch * (cents / 1200.0).exp2());
+                let off = 600.0 / pitch;
+                let (flat, sharp) = (level(-off), level(off));
+                assert!(
+                    (flat / sharp - 1.0).abs() < 0.05,
+                    "{hz}, {cli}: {flat} {sharp}"
+                );
+            }
+        }
+    }
+
+    /// A string moves in step with the partials, so the two don't cancel out, neither during vibrato
+    /// nor after a glide.
+    #[test]
+    fn strings_stay_in_step_with_partials() {
+        for movement in ["--vibrato 100", "--pitch-start -17", "--pitch-start 24"] {
+            let cli = "-p 440 -o 0 --string 0.5 --string-tone 8000 -v 1 -d 2 --mono";
+            let samples = left(tone(&format!("{cli} {movement}"), "").unwrap());
+            let held = &samples[RATE as usize / 2..samples.len() - RATE as usize / 10];
+            for part in held.as_chunks::<{ RATE as usize / 20 }>().0 {
+                let level = (part.iter().map(|s| s * s).sum::<f64>() / part.len() as f64).sqrt();
+                assert!(level > 0.44, "{movement}: {level}");
+            }
+        }
+    }
+
+    /// A dark string far above its pitch would need a loop too short to read. It still plays.
+    #[test]
+    fn strings_survive_long_glides() {
+        for (pitch, string_tone, start) in [
+            (312, 250, 48),
+            (441, 225, 42),
+            (801, 125, 30),
+            (1100, 100, 24),
+        ] {
+            let string = format!("--string 1 --string-tone {string_tone}");
+            let cli = format!("-p {pitch} {string} --pitch-start {start} -d 0.3");
+            assert!(tone(&cli, "").unwrap().all(|s| s.abs() <= 0.3));
+        }
+    }
+
+    /// The strings get their share of the volume in the louder channel, wherever they are. They count
+    /// as work, more so when the pitch moves, and need a rate of 8 times their pitch.
+    #[test]
+    fn strings_share_the_volume() {
+        for (cli, expected) in [("--string 0.4", 0.4), ("--string 1", 1.0)] {
+            let cli = format!("-p 220,331,440 {cli} --pitch-spread 1 -a 0 -v 1 -d 0.2");
+            let mut sound = tone(&cli, "").unwrap();
+            let gains = sound.strings.iter().map(|string| string.gains);
+            let [left, right] = gains.fold([0.0, 0.0], |sum, g| [sum[0] + g[0], sum[1] + g[1]]);
+            assert!((left.max(right) - expected).abs() < 1e-9, "{left} {right}");
+            assert!((left - right).abs() < 1e-9);
+            assert!(sound.all(|s| s.abs() <= 1.0 + 1e-6));
+        }
+        let sines = |cli: &str| tone(cli, "").unwrap().sines();
+        assert_eq!(sines("-p 220,330 --string 1 --unison 2"), 12);
+        assert_eq!(sines("-p 220 --string 1 --vibrato 20"), 5 + MOVEMENT_SINES);
+        for (pitch, fits) in [(999, true), (1000, false)] {
+            let cli = format!("tmbr -p {pitch} --string 1");
+            let args = Args::parse_from(cli.split_whitespace());
+            assert_eq!(Tone::new(args.options, rate(8000)).is_ok(), fits);
+        }
+    }
+
+    /// Reading between samples raises the peaks of a bright string, but never above the volume, and
+    /// a string that doesn't glide has no offset to speak of.
+    #[test]
+    fn strings_keep_to_the_volume() {
+        for (cli, steady) in [
+            ("-p 21 --pitch-start -48", false),
+            ("-p 147.3", true),
+            ("-p 147.3 --unison 3", true),
+        ] {
+            let cli = format!("{cli} --string 1 --string-tone 20000 -v 1 -a 0 -d 1 --mono");
+            let samples = left(tone(&cli, "").unwrap());
+            let loudest = samples.iter().fold(0.0, |max: f64, s| s.abs().max(max));
+            assert!(loudest <= 1.0 + 1e-6 && loudest > 0.4, "{cli}: {loudest}");
+            let offset = samples.iter().sum::<f64>() / samples.len() as f64;
+            assert!(!steady || offset.abs() < 0.01, "{cli}: {offset}");
+        }
+    }
+
+    /// The string rings as `decay` and `string-tone` say, at any rate: 1 / time is 1 / decay, plus
+    /// twice the square of the frequency as a multiple of the tone.
+    #[test]
+    fn strings_ring_out() {
+        for hz in [44_100, 192_000] {
+            for (harmonic, expected) in [(1.0, 1.97), (10.0, 0.87), (20.0, 0.32)] {
+                let cli = "tmbr -p 200 --string 1 --string-tone 3500 --decay 2 -d 1 -v 1";
+                let args = Args::parse_from(cli.split_whitespace());
+                let samples = left(Tone::new(args.options, rate(hz)).unwrap());
+                let waves = |from: f64| {
+                    let from = (from * f64::from(hz)) as usize;
+                    let part = &samples[from..from + hz as usize / 10];
+                    let (mut x, mut y) = (0.0, 0.0);
+                    for (i, s) in part.iter().enumerate() {
+                        let secs = i as f64 / f64::from(hz);
+                        let (sin, cos) = (TAU * 200.0 * harmonic * secs).sin_cos();
+                        let window = 1.0 - (TAU * 10.0 * secs).cos();
+                        x += s * sin * window;
+                        y += s * cos * window;
+                    }
+                    x.hypot(y)
+                };
+                let secs = 1000f64.ln() * 0.1 / (waves(0.05) / waves(0.15)).ln();
+                assert!(
+                    (secs / expected - 1.0).abs() < 0.12,
+                    "{hz}, {harmonic}: {secs}"
+                );
+            }
         }
     }
 
@@ -1583,6 +1792,13 @@ mod tests {
             "--unison-spread NaN",
             "--noise 1.1",
             "--noise NaN",
+            "--string=-0.1",
+            "--string 1.1",
+            "--string 0.6 --noise 0.5",
+            "--string 1 --string-tone 99",
+            "--string 1 --string-tone 20001",
+            "--string 1 -p 5000",
+            "--string 1 -p 4900 --vibrato 100",
             "--drive=-1",
             "--drive 20.1",
             "--drive NaN",
