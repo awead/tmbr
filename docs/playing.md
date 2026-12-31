@@ -15,7 +15,7 @@ The window shows the bar, the music and what is planned. While it has the focus,
 | `+` and `-` | Volume up and down |
 | Ctrl-C | End the session |
 
-The music is saved by itself after every change, as the groove `last`. After ending the session, or a crash, start a new one and run `tmbr load last` before anything else, because the first layer in the new session replaces it. To keep a groove for good, give it a name with `tmbr keep`.
+The music is saved by itself after every change, as the groove `last`. After ending the session, or a crash, start a new one and run `tmbr load last` before anything else. If the new session has music of its own already, that is now `last`, and the music from the session before is `before-last`. The next new session replaces that with its first layer, so load it before then. To keep a groove for good, give it a name with `tmbr keep`.
 
 Kept grooves are [groove files](grooves.md) in `~/.config/tmbr/grooves/`. You can edit, rename or delete them, play them with `tmbr groove`, and add others, such as those in the `grooves` directory of `tmbr`.
 
@@ -85,6 +85,8 @@ The person can undo with a key without telling you, so look at `tmbr status` if 
     tmbr load night --in 4  # play it again, from its beginning, in 4 bars
 
 Offer to keep a groove that the person likes before you change much. `keep` saves what has landed, without what is still planned, and never replaces a groove. Names use lowercase letters, digits and hyphens.
+
+`tmbr load last` brings back the music after a crash, or `tmbr load before-last` if you have already made a change in the new session.
 
 `load` replaces all the music at once, but not the volume, and can be undone. If there is no groove of that name, the error lists all of them. A kept groove has the full `settings` of each layer instead of the name of its `sound`, so it stays the same even if the sound changes.
 

@@ -94,7 +94,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `session`, `arrangement`
 - **Prevents:** a good groove being lost
-- **Rule:** `undo` takes back the group that landed or was accepted last: cancelled if still pending, reversed on the next bar if it has landed. An undo is not itself a group, so pressing twice takes back two, also within one bar; there is no redo. The reply and the window name what was undone. The last 100 landed groups can be undone. `keep <name>` saves the music without pending changes, but with a pending undo already made, and refuses a name in use. Loading a groove is an ordinary, undoable edit. Master volume, `play` and `stop` are not undone. The session saves the groove `last` after every landed group unless the music is empty, so a crash or lost audio device loses nothing.
+- **Rule:** `undo` takes back the group that landed or was accepted last: cancelled if still pending, reversed on the next bar if it has landed. An undo is not itself a group, so pressing twice takes back two, also within one bar; there is no redo. The reply and the window name what was undone. The last 100 landed groups can be undone. `keep <name>` saves the music without pending changes, but with a pending undo already made, and refuses a name in use. Loading a groove is an ordinary, undoable edit. Master volume, `play` and `stop` are not undone. The session saves the groove `last` after every landed group unless the music is empty, so a crash or lost audio device loses nothing. The first time, it renames the `last` of the session before to `before-last`.
 
 ### AD-7 — One kind of layer
 

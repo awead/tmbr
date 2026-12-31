@@ -13,6 +13,8 @@ use toml::Table;
 
 /// The groove that the session saves by itself.
 pub const LAST: &str = "last";
+/// What was [`LAST`] when a session saved its own music for the first time.
+pub const BEFORE_LAST: &str = "before-last";
 
 /// Returns the directory of everything that belongs to the user.
 ///
@@ -118,7 +120,7 @@ impl Library {
     pub fn keep(&self, name: &str, groove: &Table) -> Result<(), String> {
         check_name(name)?;
         let taken = || format!("there is a groove `{name}` already; choose another name");
-        if name == LAST {
+        if [LAST, BEFORE_LAST].contains(&name) {
             return Err(taken());
         }
         let path = self.path("grooves", name);
@@ -131,6 +133,21 @@ impl Library {
             ErrorKind::AlreadyExists => taken(),
             _ => format!("cannot write {}: {e}", path.display()),
         })
+    }
+
+    /// Renames [`LAST`] to [`BEFORE_LAST`], if there is one, in place of the one before.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if the file can't be renamed.
+    pub fn set_last_aside(&self) -> Result<(), String> {
+        let path = self.path("grooves", BEFORE_LAST);
+        match fs::rename(self.path("grooves", LAST), &path) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                Err(format!("cannot write {}: {e}", path.display()))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Saves a groove as [`LAST`], in place of the one before. That one stays until the new one is
@@ -193,7 +210,7 @@ pub mod tests {
         assert!(library.groove("night").is_err());
         library.keep("night", &groove(90)).unwrap();
         assert!(library.keep("night", &groove(80)).is_err());
-        for name in [LAST, "", "../night", "Night"] {
+        for name in [LAST, BEFORE_LAST, "", "../night", "Night"] {
             assert!(library.keep(name, &groove(80)).is_err(), "{name}");
         }
         library.save_last(&groove(70)).unwrap();
