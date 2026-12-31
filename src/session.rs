@@ -111,6 +111,8 @@ pub struct Session {
     events: u64,
     /// What else to know about the last change.
     notices: Vec<String>,
+    /// Whether it has saved its music, so that the last groove is its own.
+    saved: bool,
 }
 
 impl Change {
@@ -147,6 +149,7 @@ impl Session {
             past: Vec::new(),
             events: 0,
             notices: Vec::new(),
+            saved: false,
         }
     }
 
@@ -241,7 +244,9 @@ impl Session {
         self.save();
     }
 
-    /// Saves the music as the last groove, unless it is empty.
+    /// Saves the music as the last groove, unless it is empty. The first time, that of the session
+    /// before is set aside. Doing so any earlier would replace the one that is aside already, before
+    /// anybody could load it.
     ///
     /// A failure is only noted, because the music must go on.
     fn save(&mut self) {
@@ -252,9 +257,18 @@ impl Session {
         if arrangement.layers.is_empty() {
             return;
         }
-        if let Err(e) = self.library.save_last(&arrangement.complete(groove)) {
-            self.notices.retain(|notice| *notice != e);
-            self.notices.push(e);
+        let aside = if self.saved {
+            Ok(())
+        } else {
+            self.library.set_last_aside()
+        };
+        let saved = aside.and_then(|()| self.library.save_last(&arrangement.complete(groove)));
+        match saved {
+            Ok(()) => self.saved = true,
+            Err(e) => {
+                self.notices.retain(|notice| *notice != e);
+                self.notices.push(e);
+            }
         }
     }
 
@@ -845,6 +859,44 @@ mod tests {
         edit(&mut session, None, &["tempo = 90"]).unwrap();
         undo(&mut session).unwrap();
         assert!(session.status().to_string().contains("# cannot write"));
+    }
+
+    /// The first change in a new session sets the last groove aside, and later ones leave it there.
+    /// A session that changes nothing doesn't touch it.
+    #[test]
+    fn a_new_session_keeps_the_last_groove() {
+        let directory = library::tests::directory();
+        let begin = || {
+            let mut session = session();
+            session.library = Library::new(directory.clone());
+            session
+        };
+        let tempo = |name: &str| {
+            let groove = Library::new(directory.clone()).groove(name);
+            groove.ok()?["tempo"].as_integer()
+        };
+        let mut first = begin();
+        edit(
+            &mut first,
+            None,
+            &["tempo = 80", "layers.a.pattern = \"1\""],
+        )
+        .unwrap();
+        assert_eq!((tempo("last"), tempo("before-last")), (Some(80), None));
+        let mut second = begin();
+        edit(&mut second, None, &["tempo = 90"]).unwrap();
+        assert_eq!((tempo("last"), tempo("before-last")), (Some(80), None));
+        edit(&mut second, None, &["layers.b.pattern = \"1\""]).unwrap();
+        edit(&mut second, None, &["tempo = 95"]).unwrap();
+        assert_eq!((tempo("last"), tempo("before-last")), (Some(95), Some(80)));
+        let mut third = begin();
+        let load = Request::Load {
+            name: "before-last".into(),
+            bars: None,
+        };
+        third.handle(load).unwrap();
+        assert_eq!((tempo("last"), tempo("before-last")), (Some(80), Some(95)));
+        fs::remove_dir_all(directory).unwrap();
     }
 
     /// A change that has landed is saved although no request follows it, as in a session without a

@@ -100,7 +100,8 @@ enum Command {
 
     /// Change the session's music to a saved groove
     Load {
-        /// Name it was kept under, or `last` for the music that was played last
+        /// Name it was kept under, `last` for the music that was played last, or `before-last` for
+        /// that of the session before
         name: String,
 
         /// Wait for this many bars [default: 1]
