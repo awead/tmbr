@@ -113,10 +113,12 @@ Patterns of different lengths drift against each other, which suits ambient musi
     [layers.hats]
     sound = "hi-hat"
     pattern = "1 1 1 1 1 1 1 1"
-    accents = "1 0.4 0.7 0.4 1 0.4 0.7 0.5"
+    accents = "1 0.1 0.4 0.1 1 0.1 0.4 0.2"
     follow = "none"
     pitch = 1000
-    level = 0.2
+    level = 0.25
+
+For a gentler feel, bring the numbers closer together, such as `1 0.4 0.7 0.4`.
 
 - It is written like a [pattern](#patterns), with `_`, `[ ]` and `< >`, but without `~` and `,`. Use 0 for a silent note.
 - The bar is split by the numbers, not by the notes: with `1 0.5`, every note in the second half of the bar is at half the level.
