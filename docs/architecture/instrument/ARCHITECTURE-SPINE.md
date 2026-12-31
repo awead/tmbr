@@ -128,7 +128,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `engine`
 - **Prevents:** clashing leftovers, and cuts in layers nobody changed
-- **Rule:** When an edit or undo changes key, chords, tuning, sound, pattern, pitch or octave, or the length of a bar, or moves notes by a new swing, or removes a layer, notes of the affected layers fade at the bar line, and a note the pattern still holds there starts again with the new values. All other notes ring on, also when the sequence moves to its next chord: a note keeps the chord it started on, and its accent.
+- **Rule:** When an edit or undo changes key, chords, tuning, sound, pattern, pitch or octave, or the length of a bar, or moves notes by a new swing, or removes a layer, notes of the affected layers fade at the bar line, and a note the pattern still holds there starts again with the new values. All other notes ring on, also when the sequence moves to its next chord: a note keeps the chord it started on, and its accent. A tempo from a Link peer is not an edit and cuts nothing (AD-18).
 
 ### AD-12 — The audio thread never waits
 
@@ -172,6 +172,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 - **Prevents:** `tmbr` and Live drifting apart, and two owners of the tempo
 - **Rule:** `tmbr session --link` joins the Link session; without it `tmbr` uses no network. While linked, Link's timeline owns tempo and beat, and `engine` places each block by the beat at which it will be heard. The arrangement's `tempo` mirrors Link's.
   - A tempo from a peer, such as Live, is followed as soon as the blocks already generated have played. The session records it in the music and in `last`, but not as a group: `undo` doesn't take it back, and restores an older tempo only if the group it undoes set one.
+  - A peer's tempo never cuts or restarts a note, however often it changes. Notes that sound keep the length they started with, and only later ones get the new tempo, so a long note may once leave a gap or overlap.
   - A tempo edit from `tmbr` lands on its bar line (AD-3), and is given to Link for that moment.
   - Loading a groove while `tmbr` or a peer is playing keeps the tempo in use. Otherwise the groove sets it.
   - Bar 1 falls on a bar line of Link, with `beats` as its quantum. Later bars are counted from there. Link doesn't share the time signature, so the user sets it in Live.
@@ -181,7 +182,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `cli`, `engine`, `link`
 - **Prevents:** hearing everything twice, and a second path for the mix with other rules
-- **Rule:** Without `--link` the mix goes to the audio device, with it only to Link Audio, as one stereo channel named `tmbr`; no device is opened. Both take the same finished blocks through the same volume, limiter and fade. What sends to Link is an audio thread under AD-12, paced by Link's clock, and marks each buffer with its beat. It runs on without peers, and `status` and the window show how many there are. [ASSUMPTION] Live receives this from a program on the same computer; step 7 tests it.
+- **Rule:** Without `--link` the mix goes to the audio device, with it only to Link Audio, as one stereo channel named `tmbr`; no device is opened. The sample rate is then 48000, unless `--sample-rate` gives another. Both take the same finished blocks through the same volume, limiter and fade. What sends to Link is an audio thread under AD-12, paced by Link's clock, and marks each buffer with its beat. It runs on without peers, and `status` and the window show how many there are. [ASSUMPTION] Live receives this from a program on the same computer; step 7 tests it.
 
 ### AD-20 — Live starts and stops `tmbr`, not the other way round [PLANNED]
 
@@ -259,7 +260,10 @@ Build order; each step works by itself:
 4. Undo, with its key, and saved grooves.
 5. `midi`: the same controls on a pedal.
 6. `noise` and percussion sounds.
-7. A throwaway test: Live plays a tone sent over Link Audio from the same Mac, clean and in time. Steps 8 and 9 wait for it.
+7. A throwaway test of Link Audio with Live on the same Mac. Steps 8 and 9 wait for it. It passes if:
+   - Live offers the test program's channels as inputs, and plays them for ten minutes without a click, also in a set at another sample rate
+   - a tempo change on either side reaches the other
+   - a guitar loop recorded in Live while playing along to the test program lands on Live's grid, if need be with Live's latency settings, which `docs/` then explains
 8. `link`: `--link` sends the mix to Live and follows its tempo. The license changes here.
 9. Start and stop from Live, and tempo edits that move Live.
 10. The ready-built program in each release, tried in the account used for playing.
