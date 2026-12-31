@@ -5,7 +5,7 @@ purpose: build-substrate
 altitude: initiative
 paradigm: 'single-writer session with thin clients around a pure music core'
 scope: 'Live sessions in which an LLM plays tmbr and a person directs it, alone or as a track in Ableton Live'
-status: draft
+status: final
 created: '2026-12-29'
 updated: '2026-12-31'
 binds: [all]
@@ -28,6 +28,8 @@ One running session owns the music. Clients (the LLM through `tmbr` commands, th
 | Audio | `engine`, `link`, `sound`, `additive`, `fm`, `subtractive`, `stereo`, `noise`, `movement`, `unison`, `drive`, `string` |
 
 ## Invariants & Rules
+
+Rules marked [PLANNED], and what other rules say about Link, wait for the test in step 7 of the build order and may change with its result. All others are in force.
 
 ```mermaid
 flowchart TD
@@ -164,7 +166,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 - **Prevents:** a control that needs hardware the user hasn't plugged in
 - **Rule:** `stop`, `undo` and volume up and down each have a key in the session's window and a `tmbr` command, and the window shows the keys. MIDI is optional: a session starts and runs the same without a device, and finds one that is plugged in later. No message does anything until the user's `midi.toml` names it; `status` shows the last one. Keys and pedals don't wait for answers. No control exists only on MIDI.
 
-### AD-18 — With Link, the beat comes from Link
+### AD-18 — With Link, the beat comes from Link [PLANNED]
 
 - **Binds:** `engine`, `link`, `session`, `arrangement`
 - **Prevents:** `tmbr` and Live drifting apart, and two owners of the tempo
@@ -175,25 +177,25 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
   - Bar 1 falls on a bar line of Link, with `beats` as its quantum. Later bars are counted from there. Link doesn't share the time signature, so the user sets it in Live.
   - A peer's tempo can't be refused. If it makes the music too heavy (AD-12), the music plays on with a notice; below 20 or above 400, `tmbr` stops with a notice.
 
-### AD-19 — The sound goes to one place
+### AD-19 — The sound goes to one place [PLANNED]
 
 - **Binds:** `cli`, `engine`, `link`
 - **Prevents:** hearing everything twice, and a second path for the mix with other rules
 - **Rule:** Without `--link` the mix goes to the audio device, with it only to Link Audio, as one stereo channel named `tmbr`; no device is opened. Both take the same finished blocks through the same volume, limiter and fade. What sends to Link is an audio thread under AD-12, paced by Link's clock, and marks each buffer with its beat. It runs on without peers, and `status` and the window show how many there are. [ASSUMPTION] Live receives this from a program on the same computer; step 7 tests it.
 
-### AD-20 — Live starts and stops `tmbr`, not the other way round
+### AD-20 — Live starts and stops `tmbr`, not the other way round [PLANNED]
 
 - **Binds:** `link`, `session`
 - **Prevents:** stopping `tmbr` also stopping the guitar's loops
 - **Rule:** `link` sends a peer's start and stop to `session` as the commands `play` and `stop`. Start plays every layer that isn't muted, from bar 1 on the next bar line of Link, or nothing if there are none. `stop` in `tmbr` stops only `tmbr`, and it stays stopped until the next `play` or start. `tmbr` never sends start or stop to Link. Live needs Start Stop Sync on for this; without it both play in time but start and stop separately.
 
-### AD-21 — Ableton's code stays behind `link`
+### AD-21 — Ableton's code stays behind `link` [PLANNED]
 
 - **Binds:** `link`, the build
 - **Prevents:** unsafe calls spreading, and tests that depend on a network
 - **Rule:** Only `link` calls Link's C API. It is compiled into `tmbr` from Ableton's repository, a git submodule fixed to a release, by a build script that needs only a C++ compiler. Everything else sees a safe Rust interface that tests can replace, so no test joins a network.
 
-### AD-22 — Playing needs only the program
+### AD-22 — Playing needs only the program [PLANNED]
 
 - **Binds:** releases, `docs/`
 - **Prevents:** the account used for playing needing Rust, or a copy of the repository
