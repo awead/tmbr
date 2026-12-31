@@ -53,7 +53,8 @@ An edit is a line of a groove file. It changes what it names and nothing else:
     tmbr edit 'swing = 0.6'                                  # let the notes between the beats come late
     tmbr edit 'layers.bass.swing = 0.5'                      # but keep the bass straight
     tmbr edit 'key = "A minor"' 'tempo = 88' --in 4          # both, in 4 bars
-    tmbr edit 'chords = "<1 4min7 b2major 5dom7>"'           # sevenths, and chords outside the key
+    tmbr edit 'chords = "<1 4min9 b2major 5dom7>"'           # sevenths, ninths, and chords outside the key
+    tmbr edit 'chords = "<1minoradd9 4add9 5dom7addb9>"'     # added notes, which `chord` or step 9 plays
     tmbr edit 'layers.pad.pattern = "<[1,3,5,7] _>"'         # let the pad play the sevenths
     tmbr edit 'layers.pad.pattern = "<chord _>"'             # let the pad move smoothly from chord to chord
     tmbr edit 'layers.pad.mute = true'                       # silence a layer but keep it

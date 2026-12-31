@@ -3,7 +3,7 @@
 //! A pattern fills one bar. `1 3 5 8` splits it evenly, `~` rests, `_` holds, `[ ]` fits several
 //! entries into one place, `[1,3,5]` plays together, and `<1 6>` takes the next entry each bar.
 
-use super::music::{CHORDS, Chord, Step};
+use super::music::{ADDED, CHORDS, Chord, Step};
 use serde::Deserialize;
 
 /// Deepest that brackets may be nested, so that no input can exhaust the stack.
@@ -64,25 +64,21 @@ impl Entry for Step {
 }
 
 impl Entry for Chord {
-    /// Reads a step such as `5`, or a step with a type such as `5dom7` or `b2major`.
+    /// Reads a step such as `5`, or a step with a type such as `5dom7`, `b2major` or
+    /// `1minoradd9`.
     fn read(word: &str) -> Result<Self, String> {
         let number = word.trim_start_matches(['b', '#']);
         let name = number.trim_start_matches(|c: char| c.is_ascii_digit());
         let root = Step::read(&word[..word.len() - name.len()]).ok();
-        let tones = match name {
-            "" => Some(&[][..]),
-            _ => CHORDS.iter().find(|(n, _)| *n == name).map(|(_, t)| *t),
-        };
-        let chord = root.zip(tones).map(|(root, tones)| Self { root, tones });
-        chord
-            .filter(|chord| chord.root.shift == 0 || !chord.tones.is_empty())
-            .ok_or_else(|| {
-                let types = CHORDS.map(|(name, _)| name).join(", ");
-                format!(
-                    "`{word}` is not a chord like 1, 5dom7 or b2major, nor one of _ [ ] < >; \
-                     after b or # it needs a type; types: {types}"
-                )
-            })
+        root.and_then(|root| Self::new(root, name)).ok_or_else(|| {
+            let types = CHORDS.map(|(name, ..)| name).join(", ");
+            let added = ADDED.map(|(name, ..)| format!("add{name}")).join(", ");
+            format!(
+                "`{word}` is not a chord like 1, 5dom7 or b2major, nor one of _ [ ] < >; \
+                 after b or # it needs a type; types: {types}; each can be followed by notes that \
+                 it doesn't have yet: {added}"
+            )
+        })
     }
 }
 
@@ -473,10 +469,32 @@ mod tests {
             .map(|c| (c.root.number, c.root.shift))
             .collect();
         assert_eq!(roots, [(1, 0), (5, 0), (2, -1)]);
-        let tones: [&[i32]; 3] = [&[], &[0, 4, 7, 10], &[0, 3, 6, 10]];
-        assert!(chords.iter().map(|chord| chord.tones).eq(tones));
+        let tones = |text| {
+            read(text).unwrap().steps()[0]
+                .tones
+                .map(|tone| tone.unwrap_or(-1))
+        };
+        assert_eq!(tones("1"), [-1; 7]);
+        assert_eq!(tones("b2m7b5"), [0, 3, 6, 10, -1, -1, -1]);
+        assert_eq!(tones("5add9"), [-1, -1, -1, -1, 14, -1, -1]);
+        assert_eq!(tones("#4majoradd#11"), [0, 4, 7, -1, -1, 18, -1]);
+        assert_eq!(tones("5dom7addb9addb13"), [0, 4, 7, 10, 13, -1, 20]);
         for text in [
-            "b7", "major", "0major", "5Major", "5dom", "bb2major", "5 major", "5é",
+            "b7",
+            "major",
+            "0major",
+            "5Major",
+            "5dom",
+            "5dom15",
+            "b7add9",
+            "5add",
+            "5addb11",
+            "5dom9addb9",
+            "5majoradd9add#9",
+            "5add9major",
+            "bb2major",
+            "5 major",
+            "5é",
         ] {
             assert!(read(text).is_err(), "{text}");
         }
