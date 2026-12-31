@@ -891,6 +891,21 @@ mod tests {
         assert!(engine(chords).is_err());
     }
 
+    /// The lowest E is just high enough to play, but voices led from there can go too low.
+    #[test]
+    fn refuses_voices_that_can_go_too_low() {
+        let low = |pattern: &str| {
+            let groove = format!(
+                "tempo = 120\nkey = \"E major\"\nchords = \"<1 5>\"\n\
+                 [layers.a]\npattern = \"{pattern}\"\noctave = 0"
+            );
+            let arrangement = Arrangement::parse(&groove, &built_in).unwrap();
+            playable(arrangement, rate(), false)
+        };
+        assert!(low("1").is_ok());
+        assert!(low("chord").is_err());
+    }
+
     /// A quarter note that rings on for 1.1 bars lasts 1.35, so six overlap when each starts. Notes
     /// that only follow each other don't overlap, however the bar is divided or swung. Swing can bring
     /// ringing notes together.

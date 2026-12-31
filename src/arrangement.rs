@@ -442,9 +442,9 @@ impl Arrangement {
             return found;
         }
         let began = layer.since.max(self.chords_since);
-        let bars = common_multiple(layer.pattern.period(), self.chords.period()).min(MAX_LED);
+        let bars = common_multiple(layer.pattern.period(), self.chords.period());
         let mut voices = Voices::new(self.home(), self.key);
-        for now in bar - (bar - began) % bars..=bar {
+        for now in bar - (bar - began) % bars % MAX_LED..=bar {
             for events in together(self.starting(layer, now, restart && now == bar)) {
                 let start = events[0].start;
                 let chord = self.chord_at(now, start);
@@ -728,6 +728,18 @@ pub mod tests {
         let sevenths = one_layer("chords = \"<1 5dom7>\"", "pattern = \"chord\"").unwrap();
         assert_eq!(pitches(&sevenths, 0), [[220.0, 262.0, 330.0, 440.0]]);
         assert_eq!(pitches(&sevenths, 1), [[247.0, 294.0, 330.0, 415.0]]);
+    }
+
+    /// Twelve chords under a pattern of seven bars repeat after 84, which is more than voices are led
+    /// for at once, and still sound the same each time.
+    #[test]
+    fn long_loops_repeat() {
+        let chords = "chords = \"<1 4 7 3 6 2 5 1 4 7 3 6>\"";
+        let pattern = "pattern = \"<chord [5,8,10] chord chord chord chord chord>\"";
+        let led = one_layer(chords, pattern).unwrap();
+        for bar in 0..84 {
+            assert_eq!(pitches(&led, bar), pitches(&led, bar + 84), "{bar}");
+        }
     }
 
     /// A chord that is written out plays as it is, and its notes are the voices of those after it,
