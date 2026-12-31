@@ -124,7 +124,7 @@ A number in `chords` is a chord of the key. To get another chord, write its type
     pattern = "[1,3,5,7]"                 # 7 adds the seventh
     octave = 2
 
-| Type | Chord | Semitones of steps 1, 3, 5 and 7 |
+| Type | Chord | Semitones of steps 1, 3, 5, 7, 9, 11 and 13 |
 |---|---|---|
 | `major` | Major | 0 4 7 |
 | `minor` | Minor | 0 3 7 |
@@ -138,10 +138,35 @@ A number in `chords` is a chord of the key. To get another chord, write its type
 | `minmaj7` | Minor with a major seventh | 0 3 7 11 |
 | `m7b5` | Half-diminished | 0 3 6 10 |
 | `dim7` | Diminished seventh | 0 3 6 9 |
+| `maj9` | Major ninth | 0 4 7 11 14 |
+| `dom9` | Dominant ninth, as in G9 | 0 4 7 10 14 |
+| `min9` | Minor ninth | 0 3 7 10 14 |
+| `maj11` | Major eleventh | 0 4 7 11 14 17 |
+| `dom11` | Dominant eleventh | 0 4 7 10 14 17 |
+| `min11` | Minor eleventh | 0 3 7 10 14 17 |
+| `maj13` | Major thirteenth, with a raised eleventh | 0 4 7 11 14 18 21 |
+| `dom13` | Dominant thirteenth | 0 4 7 10 14 17 21 |
+| `min13` | Minor thirteenth | 0 3 7 10 14 17 21 |
 
-- The type says what the steps of the layers mean, not which of them play. A layer with `[1,3,5]` plays three notes over `5dom7`; the seventh sounds only where a pattern has step 7.
-- Steps 8, 10, 12 and 14 are the same notes an octave higher. The steps between, 2, 4 and 6, stay in the key, and so does 7 if the type has none.
-- With `b` or `#` the type is required: `b7major`, not `b7`. Don't write `57` for a seventh chord on step 5: that is step 57. Write `5dom7`.
+Any type can be followed by more notes, one or several. They add no seventh: `1majoradd9` is a major chord with a ninth, and `5dom7addb9` a dominant seventh with a flat ninth.
+
+| Added | Step | Semitones | Where it is common |
+|---|---|---|---|
+| `add9` | 9 | 14 | `majoradd9`, `minoradd9` |
+| `addb9` | 9 | 13 | `dom7addb9` |
+| `add#9` | 9 | 15 | `dom7add#9` |
+| `add11` | 11 | 17 | `minoradd11`; in a major chord it clashes with the 3 |
+| `add#11` | 11 | 18 | `maj7add#11`, `dom7add#11` |
+| `add13` | 13 | 21 | `majoradd13`, the same notes as a sixth chord |
+| `addb13` | 13 | 20 | `dom7addb13`; it clashes with the 5 |
+
+- Without a type, as in `4add9`, the rest of the chord comes from the key. The added note doesn't: `add9` is always 14 semitones above the root, in the key or not.
+- Each step can only be set once, so write `5dom7addb9`, not `5dom9addb9`. There is no `addb11`, which would be the major third again, nor `add#13`, which would be a minor seventh.
+- The type says what the steps of the layers mean, not which of them play. A layer with `[1,3,5]` plays three notes over `5dom7`; the seventh sounds only where a pattern has step 7, and the ninth of `5dom9` or `5add9` only where it has step 9.
+- Steps 8, 10, 12 and 14 are 1, 3, 5 and 7 an octave higher, and 2, 4 and 6 are 9, 11 and 13 an octave lower. Steps that the type doesn't set stay in the key.
+- Don't write out all of a large chord: it gets muddy. In `maj11` and `dom11`, the 3 clashes with the 11, so leave one of them out, as in `[1,5,7,9,11]`. For a thirteenth, `[1,3,7,13]` is enough. `chord` [does this for you](#voice-leading).
+- With `b` or `#` the type is required: `b7major`, not `b7`. Don't write `57` for a seventh chord on step 5: that is step 57. Write `5dom7`. In the same way, `59` is not a ninth chord, but `5dom9` is.
+- With `strict`, all steps of a type count, also those that `chord` leaves out. So a major key allows `4maj13` but not `1maj13`, whose raised eleventh is outside the key.
 - `follow = "key"` ignores the chords, so such a layer can clash with one outside the key.
 
 A single note outside the key needs only `b` or `#` in a layer's pattern: `1 b2 2 3`. Every note can be reached this way. So can any other chord, of two notes or more: `[1,b5]`, or `[1,b2,5,#7]`. Over a chord with a type, `b` and `#` count from the note of that chord, so over `5dom7`, `b3` is its minor third.
@@ -157,7 +182,9 @@ There are two ways to play a chord in a layer. Written out, as in `[1,3,5]`, it 
     sound = "warm-pad"
     pattern = "chord"     # A C E, A C F, G C E, G B D
 
-- `chord` plays every note of the chord that is sounding, also one with a [type](#chords). It has three voices, or four if any type in `chords` has a seventh. Over a chord of three notes, the fourth voice doubles one of them.
+- `chord` plays the notes of the chord that is sounding, also one with a [type](#chords). It has three voices, four if any type in `chords` is a seventh, or five with a ninth, eleventh or thirteenth, and one more for each added note, up to seven. Over a smaller chord, the voices left over double some of its notes.
+- Of the larger chords, it plays five notes: 1, 3, 5, 7 and 9 of a ninth, 1, 5, 7, 9 and 11 of `maj11` and `dom11`, 1, 3, 7, 9 and 11 of `min11`, and 1, 3, 7, 9 and 13 of a thirteenth. To hear others, write the chord out. Added notes are always played, so also write it out to leave out a note that clashes with one, as in `[1,3,7,13]` over `5dom7addb13`.
+- Five voices or more are close together, so try a higher `octave` if they sound muddy.
 - The voices begin at the notes of the key's own chord, 1, 3 and 5, in the layer's `octave`, and go to the nearest notes of the first chord from there.
 - A chord that is written out sets the voices for each `chord` after it: every note is a voice, in the order written. After `[1,5,10]` in `<[1,5,10] chord chord chord>`, the first voice goes on from 1, the second from 5 and the third from 10. So this is how to choose the voicing, and the number of voices. If there are fewer voices than notes in a chord, the last voice splits.
 - Written chords that follow each other work the same way, but you lead them: the first note of one goes to the first note of the next, and so on. With [`pitch-spread`](settings.md#pitch-spread), that order is also the place of each voice, from left to right.

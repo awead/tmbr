@@ -1,6 +1,7 @@
 //! Music theory: turns steps of a key into frequencies.
 
 use serde::Deserialize;
+use std::collections::HashSet;
 
 /// Semitones of the natural notes above C.
 const NATURALS: [(char, i32); 7] = [
@@ -24,20 +25,49 @@ const MODES: [(&str, [i32; 7]); 7] = [
     ("locrian", [0, 1, 3, 5, 6, 8, 10]),
 ];
 
-/// Types of chords: the semitones of steps 1, 3, 5 and, if the type sets it, 7 above the root.
-pub const CHORDS: [(&str, &[i32]); 12] = [
-    ("major", &[0, 4, 7]),
-    ("minor", &[0, 3, 7]),
-    ("dim", &[0, 3, 6]),
-    ("aug", &[0, 4, 8]),
-    ("sus2", &[0, 2, 7]),
-    ("sus4", &[0, 5, 7]),
-    ("maj7", &[0, 4, 7, 11]),
-    ("dom7", &[0, 4, 7, 10]),
-    ("min7", &[0, 3, 7, 10]),
-    ("minmaj7", &[0, 3, 7, 11]),
-    ("m7b5", &[0, 3, 6, 10]),
-    ("dim7", &[0, 3, 6, 9]),
+/// The name of a type of chord, the semitones of its steps, and the steps that `chord` plays.
+type ChordType = (&'static str, &'static [i32], &'static [u8]);
+
+/// Types of chords: the semitones above the root of steps 1, 3, 5, 7, 9, 11 and 13, as far as the
+/// type sets them, and the steps that `chord` plays.
+///
+/// Those are at most five. The third clashes with the 11th if it is major, so one of them is left
+/// out, and the fifth is the first to go otherwise. The 11th of `maj13` is raised, as is usual.
+pub const CHORDS: [ChordType; 21] = [
+    ("major", &[0, 4, 7], &[1, 3, 5]),
+    ("minor", &[0, 3, 7], &[1, 3, 5]),
+    ("dim", &[0, 3, 6], &[1, 3, 5]),
+    ("aug", &[0, 4, 8], &[1, 3, 5]),
+    ("sus2", &[0, 2, 7], &[1, 3, 5]),
+    ("sus4", &[0, 5, 7], &[1, 3, 5]),
+    ("maj7", &[0, 4, 7, 11], &[1, 3, 5, 7]),
+    ("dom7", &[0, 4, 7, 10], &[1, 3, 5, 7]),
+    ("min7", &[0, 3, 7, 10], &[1, 3, 5, 7]),
+    ("minmaj7", &[0, 3, 7, 11], &[1, 3, 5, 7]),
+    ("m7b5", &[0, 3, 6, 10], &[1, 3, 5, 7]),
+    ("dim7", &[0, 3, 6, 9], &[1, 3, 5, 7]),
+    ("maj9", &[0, 4, 7, 11, 14], &[1, 3, 5, 7, 9]),
+    ("dom9", &[0, 4, 7, 10, 14], &[1, 3, 5, 7, 9]),
+    ("min9", &[0, 3, 7, 10, 14], &[1, 3, 5, 7, 9]),
+    ("maj11", &[0, 4, 7, 11, 14, 17], &[1, 5, 7, 9, 11]),
+    ("dom11", &[0, 4, 7, 10, 14, 17], &[1, 5, 7, 9, 11]),
+    ("min11", &[0, 3, 7, 10, 14, 17], &[1, 3, 7, 9, 11]),
+    ("maj13", &[0, 4, 7, 11, 14, 18, 21], &[1, 3, 7, 9, 13]),
+    ("dom13", &[0, 4, 7, 10, 14, 17, 21], &[1, 3, 7, 9, 13]),
+    ("min13", &[0, 3, 7, 10, 14, 17, 21], &[1, 3, 7, 9, 13]),
+];
+
+/// Notes that can be added to a type of chord: the name, the step and its semitones above the root.
+///
+/// A flat 11th would be the major third again, and a sharp 13th the seventh of a dominant chord.
+pub const ADDED: [(&str, u8, i32); 7] = [
+    ("9", 9, 14),
+    ("b9", 9, 13),
+    ("#9", 9, 15),
+    ("11", 11, 17),
+    ("#11", 11, 18),
+    ("13", 13, 21),
+    ("b13", 13, 20),
 ];
 
 /// Semitones that a voice may move up or down from where it began, so that none drifts away. Every
@@ -128,21 +158,58 @@ pub struct Step {
 pub struct Chord {
     /// The step that the chord is built on.
     pub root: Step,
-    /// Semitones of steps 1, 3, 5 and 7 above the root; those left out come from the key.
-    pub tones: &'static [i32],
+    /// Semitones of steps 1, 3, 5, 7, 9, 11 and 13 above the root; those without come from the key.
+    pub tones: [Option<i32>; 7],
+    /// Which of these steps `chord` plays.
+    played: [bool; 7],
 }
 
 impl Chord {
+    /// Returns the chord with a type from [`CHORDS`] and any number of notes from [`ADDED`], such as
+    /// `dom7`, `minoradd9` or `dom7addb9add13`. Without a type, as in `add9`, the key sets the chord.
+    ///
+    /// There is none if a name is unknown, if the type or another added note has already set the
+    /// step, or if the root is not in the key and there is no type.
+    pub fn new(root: Step, name: &str) -> Option<Self> {
+        let mut names = name.split("add");
+        let (tones, played) = match names.next()? {
+            "" if root.shift == 0 => (&[][..], &[1, 3, 5][..]),
+            name => CHORDS
+                .iter()
+                .find(|(n, ..)| *n == name)
+                .map(|(_, tones, played)| (*tones, *played))?,
+        };
+        let mut chord = Self {
+            root,
+            tones: std::array::from_fn(|place| tones.get(place).copied()),
+            played: std::array::from_fn(|place| played.contains(&(2 * place as u8 + 1))),
+        };
+        for name in names {
+            let (_, step, tone) = ADDED.iter().find(|(n, ..)| *n == name)?;
+            let place = usize::from(step / 2);
+            if chord.tones[place].replace(*tone).is_some() {
+                return None;
+            }
+            chord.played[place] = true;
+        }
+        Some(chord)
+    }
+
+    /// Returns the steps that `chord` plays.
+    pub fn steps(self) -> impl Iterator<Item = Step> {
+        let played = (1..).step_by(2).zip(self.played);
+        played.filter_map(|(number, played)| played.then_some(Step { number, shift: 0 }))
+    }
+
     /// Returns whether every note that the chord sets is in the key.
     pub fn is_in(self, key: Key) -> bool {
         let root = self.root.semitones(key);
-        let mut notes = self.tones.iter().map(|tone| (root + tone).rem_euclid(12));
+        let mut notes = self
+            .tones
+            .iter()
+            .flatten()
+            .map(|tone| (root + tone).rem_euclid(12));
         notes.all(|note| key.steps.contains(&note))
-    }
-
-    /// Returns how many different notes it has: four if its type has a seventh, or three.
-    pub fn size(self) -> usize {
-        self.tones.len().max(3)
     }
 }
 
@@ -174,13 +241,18 @@ impl Voices {
     /// Moves to a chord, with the least movement in all that still plays each of its notes, and
     /// returns the notes. If there are too few voices, the last one splits.
     ///
+    /// An added note can be the same as another of the chord, only an octave higher, as in
+    /// `minoradd#9`. Such a note counts once.
+    ///
     /// It goes through the voices in order, and keeps the best way to have played each set of the
     /// chord's notes so far. The bits of a set's index are the notes in it.
     pub fn lead(&mut self, chord: Chord, key: Key) -> Vec<Step> {
-        let tones: Vec<_> = [1, 3, 5, 7][..chord.size()]
-            .iter()
-            .map(|&number| Step { number, shift: 0 }.over(chord, key).semitones(key))
+        let mut tones: Vec<_> = chord
+            .steps()
+            .map(|step| step.over(chord, key).semitones(key))
             .collect();
+        let mut names = HashSet::new();
+        tones.retain(|tone| names.insert(tone.rem_euclid(12)));
         for voices in [&mut self.began, &mut self.now] {
             let last = *voices.last().expect("there is always a voice");
             voices.resize(voices.len().max(tones.len()), last);
@@ -220,18 +292,19 @@ impl Step {
 
     /// Returns the step this one becomes over a chord, counting from the chord's own step.
     ///
-    /// Steps 1, 3, 5 and 7 are the notes of the chord, in every octave. Where the chord doesn't set
-    /// them, and between them, the notes are those of the key.
+    /// The steps that the chord sets are its notes, in every octave, so 2 is the 9 an octave lower.
+    /// The others are those of the key.
     pub fn over(self, chord: Chord, key: Key) -> Self {
         let plain = Self {
             number: self.number.saturating_add(chord.root.number - 1),
             shift: 0,
         };
         let above = usize::from(self.number) - 1;
-        let within = above % 7;
-        let tone = chord.tones.get(within / 2).filter(|_| within % 2 == 0);
+        let place = (above % 7 + above % 7 % 2 * 7) as i32;
+        let tone = chord.tones[place as usize / 2];
         let moved = tone.map_or(0, |tone| {
-            chord.root.semitones(key) + tone + 12 * (above / 7) as i32 - plain.semitones(key)
+            let octaves = (above as i32 - place) / 7;
+            chord.root.semitones(key) + tone + 12 * octaves - plain.semitones(key)
         });
         Self {
             shift: self.shift + moved,
@@ -308,17 +381,24 @@ mod tests {
                 let mut voices = Voices::new(notes, key);
                 for i in 0..200 {
                     let (number, shift) = ((i * 5 % 7 + 1) as u8, i % 3 - 1);
-                    let tones = CHORDS[i as usize % CHORDS.len()].1;
+                    let (name, ..) = CHORDS[i as usize % CHORDS.len()];
+                    let (added, ..) = ADDED[i as usize / CHORDS.len() % ADDED.len()];
                     let root = Step { number, shift };
-                    let notes = voices.lead(Chord { root, tones }, key);
+                    let more = Chord::new(root, &format!("{name}add{added}"));
+                    let chord = more.or(Chord::new(root, name)).unwrap();
+                    let notes = voices.lead(chord, key);
                     let class = |semitones: i32| semitones.rem_euclid(12);
-                    let mut played: Vec<_> = notes.iter().map(|n| class(n.shift)).collect();
-                    played.sort();
-                    played.dedup();
+                    let mut heard: Vec<_> = notes.iter().map(|n| class(n.shift)).collect();
+                    heard.sort();
+                    heard.dedup();
                     let root = root.semitones(key);
-                    let mut wanted: Vec<_> = tones.iter().map(|t| class(root + t)).collect();
+                    let steps = chord.steps().map(|step| usize::from(step.number / 2));
+                    let mut wanted: Vec<_> = steps
+                        .map(|place| class(root + chord.tones[place].unwrap()))
+                        .collect();
                     wanted.sort();
-                    assert_eq!(played, wanted);
+                    wanted.dedup();
+                    assert_eq!(heard, wanted);
                     assert!(notes.len() >= written.len());
                     let range: Vec<_> = voices.range().map(|step| step.shift).collect();
                     let far = |(now, began): (&Step, &i32)| (now.shift - began).abs() > REACH;

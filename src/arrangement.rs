@@ -395,9 +395,13 @@ impl Arrangement {
     /// Returns where voices begin if no chord is written out: on the key's own chord, with as many
     /// notes as the largest chord of the sequence.
     fn home(&self) -> impl Iterator<Item = Step> {
-        let sizes = self.chords.steps().into_iter().map(Chord::size);
+        let sizes = self
+            .chords
+            .steps()
+            .into_iter()
+            .map(|chord| chord.steps().count());
         let count = sizes.max().expect("a pattern has entries");
-        let numbers = [1, 3, 5, 8].into_iter().take(count);
+        let numbers = [1, 3, 5, 8, 10, 12, 15].into_iter().take(count);
         numbers.map(|number| Step { number, shift: 0 })
     }
 
@@ -769,6 +773,59 @@ pub mod tests {
         assert!((3..200).all(|bar| led.notes(bar, &[]).iter().all(|n| n.pitches.len() == 3)));
     }
 
+    /// A type sets 9, 11 and 13 too, and so 2, 4 and 6. `chord` plays five notes: it leaves out the
+    /// third of a major 11th, and the fifth and 11th of a 13th.
+    #[test]
+    fn chords_can_have_more_than_sevenths() {
+        let chords = "chords = \"<5dom9 b2maj13 1dom11>\"";
+        let read = |pattern: &str| one_layer(chords, &format!("pattern = \"{pattern}\"")).unwrap();
+        let steps = read("[2,4,6,9,11,13,16]");
+        let ninth = [370.0, 440.0, 523.0, 740.0, 880.0, 1047.0, 1480.0];
+        assert_eq!(pitches(&steps, 0), [ninth]);
+        let thirteenth = [262.0, 330.0, 392.0, 523.0, 659.0, 784.0, 1047.0];
+        assert_eq!(pitches(&steps, 1), [thirteenth]);
+        let led = read("chord");
+        let names = |bar| -> Vec<i32> {
+            let hz = pitches(&led, bar).concat();
+            let above = hz
+                .iter()
+                .map(|hz| (12.0 * (hz / 220.0).log2()).round() as i32);
+            let mut names: Vec<_> = above.map(|above| above.rem_euclid(12)).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(0), [2, 5, 7, 9, 11]);
+        assert_eq!(names(1), [0, 1, 3, 5, 10]);
+        assert_eq!(names(2), [0, 2, 5, 7, 10]);
+    }
+
+    /// An added note is played by `chord` too, and brings no seventh. Without a type, the rest comes
+    /// from the key, and so does a step that isn't set.
+    #[test]
+    fn chords_can_have_added_notes() {
+        let chords = "chords = \"<1add9 4majoradd13 5dom7addb9>\"";
+        let read = |pattern: &str| one_layer(chords, &format!("pattern = \"{pattern}\"")).unwrap();
+        let steps = read("[1,3,5,7,9,13]");
+        assert_eq!(
+            pitches(&steps, 0),
+            [[220.0, 262.0, 330.0, 392.0, 494.0, 698.0]]
+        );
+        assert_eq!(
+            pitches(&steps, 1),
+            [[294.0, 370.0, 440.0, 523.0, 659.0, 988.0]]
+        );
+        assert_eq!(
+            pitches(&steps, 2),
+            [[330.0, 415.0, 494.0, 587.0, 698.0, 1047.0]]
+        );
+        let heard = |bar| pitches(&read("chord"), bar).concat().len();
+        assert_eq!([heard(0), heard(1), heard(2)], [5; 3]);
+        let four = one_layer("chords = \"1add9\"", "pattern = \"chord\"").unwrap();
+        assert_eq!(four.notes(0, &[])[0].pitches.len(), 4);
+        let all = one_layer("chords = \"1dom7addb9add#11addb13\"", "pattern = \"chord\"").unwrap();
+        assert_eq!(all.notes(0, &[])[0].pitches.len(), 7);
+    }
+
     /// Strict allows a type of chord if all of its notes are in the key.
     #[test]
     fn strict_checks_the_chords() {
@@ -778,6 +835,7 @@ pub mod tests {
         };
         assert!(strict("<1 1min7 7dom7 5sus4>"));
         assert!(!strict("5major") && !strict("b2maj7"));
+        assert!(strict("<7dom9 4min13 6maj13>") && !strict("5min9"));
     }
 
     /// The second note starts as the chord changes, and the held note keeps its chord.
