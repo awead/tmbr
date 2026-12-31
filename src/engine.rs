@@ -5,7 +5,10 @@
 //! must take effect at once and so can't be done ahead.
 
 use crate::{
-    arrangement::{Arrangement, Note, notation::Pattern},
+    arrangement::{
+        Arrangement, Note,
+        notation::{EPSILON, Pattern},
+    },
     sound::{Options, Tone},
 };
 use rodio::{ChannelCount, Sample, SampleRate, Source, mixer::Mixer};
@@ -416,6 +419,8 @@ fn tone(
 
 /// Returns the most notes of a pattern that ever sound at once, if each rings on for `ring` bars.
 ///
+/// Each ends a little early here, or rounding errors would make it overlap the next one.
+///
 /// # Errors
 ///
 /// Fails if that would take too many bars to find out.
@@ -429,7 +434,7 @@ fn most_at_once(pattern: &Pattern, ring: f64) -> Result<usize, String> {
         for event in pattern.events(bar).iter().filter(|e| e.starts_here()) {
             let start = bar as f64 + event.start;
             changes.push((start, 1));
-            changes.push((start + event.length + ring, -1));
+            changes.push((start + event.length + ring - EPSILON, -1));
         }
     }
     changes.sort_by(|a, b| a.partial_cmp(b).expect("times are numbers"));
@@ -860,15 +865,26 @@ mod tests {
         assert!(engine(chords).is_err());
     }
 
-    /// A quarter note that rings on for 1.1 bars lasts 1.35, so six overlap when each starts.
+    /// A quarter note that rings on for 1.1 bars lasts 1.35, so six overlap when each starts. Notes
+    /// that only follow each other don't overlap, however the bar is divided.
     #[test]
     fn counts_overlapping_notes() {
         let most = |text: &str, ring| {
             most_at_once(&Pattern::try_from(text.to_string()).unwrap(), ring).unwrap()
         };
-        assert_eq!(most("1 1 1 1", 0.0), 1);
+        for notes in 1..=32 {
+            assert_eq!(most(&"1 ".repeat(notes), 0.0), 1, "{notes} notes");
+        }
         assert_eq!(most("1 1 1 1", 1.1), 6);
         assert_eq!(most("<[1,3,5] _>", 1.0), 6);
+    }
+
+    /// A chord plays if each of its notes does, even where a steep rolloff makes them enormous.
+    #[test]
+    fn plays_chords_of_enormous_partials() {
+        let settings = "settings = { ratios = [0.5], rolloff = 1023 }";
+        let groove = format!("[layers.a]\npattern = \"[1,3,5,8]\"\n{settings}");
+        assert!(loudest(&peaks(&mut engine(&groove).unwrap(), 0.1)) > 0.0);
     }
 
     /// Left stays left when the sound begins with a gap or a block comes late, and used blocks

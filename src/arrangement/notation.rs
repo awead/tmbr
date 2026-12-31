@@ -9,7 +9,7 @@ use serde::Deserialize;
 /// Deepest that brackets may be nested, so that no input can exhaust the stack.
 const MAX_DEPTH: usize = 16;
 /// Tolerance for comparing times in bars, far below one sample.
-const EPSILON: f64 = 1e-9;
+pub const EPSILON: f64 = 1e-9;
 
 /// Entries that share a time evenly, except that each counts as many times as its number says.
 type Sequence = Vec<(Term, u32)>;

@@ -109,7 +109,7 @@ impl Library {
         })
     }
 
-    /// Saves a groove under a new name.
+    /// Saves a groove under a new name, which stays free if that fails.
     ///
     /// # Errors
     ///
@@ -124,7 +124,8 @@ impl Library {
         let path = self.path("grooves", name);
         let write = || {
             fs::create_dir_all(self.directory.join("grooves"))?;
-            File::create_new(&path)?.write_all(groove.to_string().as_bytes())
+            let written = File::create_new(&path)?.write_all(groove.to_string().as_bytes());
+            written.inspect_err(|_| drop(fs::remove_file(&path)))
         };
         write().map_err(|e| match e.kind() {
             ErrorKind::AlreadyExists => taken(),
