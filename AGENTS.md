@@ -12,7 +12,7 @@ Run before calling a change done:
     cargo clippy --all-targets -- -D warnings
     cargo test
 
-GitHub Actions runs the same three on every push to `main` and every pull request (`.github/workflows/ci.yml`). Keep the two lists in step.
+GitHub Actions runs the same three on Linux and macOS, on every push to `main` and every pull request (`.github/workflows/ci.yml`). Keep the two lists in step.
 
 Tests make no sound and need no audio device. Running the binary plays through the speakers: keep it quiet and short, e.g. `cargo run -- -v 0.05 -d 0.5`.
 
