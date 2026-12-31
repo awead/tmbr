@@ -12,33 +12,71 @@ const MAX_DEPTH: usize = 16;
 pub const EPSILON: f64 = 1e-9;
 
 /// Entries that share a time evenly, except that each counts as many times as its number says.
-type Sequence = Vec<(Term, u32)>;
+type Sequence<T> = Vec<(Term<T>, u32)>;
+
+/// What a pattern can be made of, apart from the symbols.
+pub trait Entry: Copy {
+    /// Reads one entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for the user if it isn't one.
+    fn read(word: &str) -> Result<Self, String>;
+}
+
+impl Entry for Step {
+    /// Reads a step such as `3`, `b3` or `#4`.
+    fn read(word: &str) -> Result<Self, String> {
+        let (digits, shift) = match (word.strip_prefix('b'), word.strip_prefix('#')) {
+            (Some(digits), _) => (digits, -1),
+            (_, Some(digits)) => (digits, 1),
+            _ => (word, 0),
+        };
+        let number = digits
+            .parse()
+            .ok()
+            .filter(|&number: &u8| number > 0 && digits.bytes().all(|byte| byte.is_ascii_digit()));
+        number.map(|number| Self { number, shift }).ok_or_else(|| {
+            format!("`{word}` is not a step like 1, b3 or #4, nor one of ~ _ [ ] , < >")
+        })
+    }
+}
+
+impl Entry for f64 {
+    /// Reads a share of the loudness, from 0 to 1.
+    fn read(word: &str) -> Result<Self, String> {
+        let share = word.parse().ok();
+        share
+            .filter(|share| (0.0..=1.0).contains(share))
+            .ok_or_else(|| format!("`{word}` is not a number from 0 to 1, nor one of _ [ ] < >"))
+    }
+}
 
 /// One entry of a pattern.
 #[derive(Clone, Debug, PartialEq)]
-enum Term {
+enum Term<T> {
     /// `~`: silence.
     Rest,
-    /// A single note.
-    Note(Step),
+    /// A single note, or whatever else the pattern is made of.
+    Note(T),
     /// `[ ]`: sequences that play at the same time.
-    Group(Vec<Sequence>),
+    Group(Vec<Sequence<T>>),
     /// `< >`: one entry per bar, in turn.
-    Alternate(Sequence),
+    Alternate(Sequence<T>),
 }
 
 /// A note of a pattern, timed in bars from the start of the bar that was asked for.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Event {
+pub struct Event<T = Step> {
     /// When it starts; negative if it is held from an earlier bar.
     pub start: f64,
     /// How long it lasts.
     pub length: f64,
     /// What it plays.
-    pub step: Step,
+    pub step: T,
 }
 
-impl Event {
+impl<T> Event<T> {
     /// Returns whether the event starts in the bar that was asked for, not before or after it.
     pub fn starts_here(&self) -> bool {
         self.start > -EPSILON && self.start < 1.0 - EPSILON
@@ -52,10 +90,10 @@ impl Event {
 
 /// A pattern that repeats for as long as it plays.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(try_from = "String")]
-pub struct Pattern(Sequence);
+#[serde(try_from = "String", bound = "T: Entry")]
+pub struct Pattern<T = Step>(Sequence<T>);
 
-impl TryFrom<String> for Pattern {
+impl<T: Entry> TryFrom<String> for Pattern<T> {
     type Error = String;
 
     /// Reads a pattern.
@@ -82,10 +120,10 @@ impl TryFrom<String> for Pattern {
 
 /// Reads entries up to a closing bracket, a comma or the end, and returns them with what ended
 /// them.
-fn sequence<'a>(
+fn sequence<'a, T: Entry>(
     words: &mut impl Iterator<Item = &'a str>,
     depth: usize,
-) -> Result<(Sequence, Option<&'a str>), String> {
+) -> Result<(Sequence<T>, Option<&'a str>), String> {
     if depth > MAX_DEPTH {
         return Err(format!("brackets are nested more than {MAX_DEPTH} deep"));
     }
@@ -104,7 +142,7 @@ fn sequence<'a>(
                 (entries, Some(">")) => Term::Alternate(entries),
                 _ => return Err("`<` needs a matching `>`, without `,` between them".into()),
             },
-            Some(word) => Term::Note(step(word)?),
+            Some(word) => Term::Note(T::read(word)?),
         };
         entries.push((term, 1));
     };
@@ -115,10 +153,10 @@ fn sequence<'a>(
 }
 
 /// Reads the sequences of a `[ ]` after its opening bracket.
-fn group<'a>(
+fn group<'a, T: Entry>(
     words: &mut impl Iterator<Item = &'a str>,
     depth: usize,
-) -> Result<Vec<Sequence>, String> {
+) -> Result<Vec<Sequence<T>>, String> {
     let mut sequences = Vec::new();
     loop {
         let (entries, end) = sequence(words, depth + 1)?;
@@ -131,22 +169,6 @@ fn group<'a>(
     }
 }
 
-/// Reads a step such as `3`, `b3` or `#4`.
-fn step(word: &str) -> Result<Step, String> {
-    let (digits, shift) = match (word.strip_prefix('b'), word.strip_prefix('#')) {
-        (Some(digits), _) => (digits, -1),
-        (_, Some(digits)) => (digits, 1),
-        _ => (word, 0),
-    };
-    let number = digits
-        .parse()
-        .ok()
-        .filter(|&number: &u8| number > 0 && digits.bytes().all(|byte| byte.is_ascii_digit()));
-    number
-        .map(|number| Step { number, shift })
-        .ok_or_else(|| format!("`{word}` is not a step like 1, b3 or #4, nor one of ~ _ [ ] , < >"))
-}
-
 /// Returns the least common multiple, or the greatest possible number if it is larger than that.
 fn common_multiple(a: u64, b: u64) -> u64 {
     let (mut divisor, mut rest) = (a, b);
@@ -157,7 +179,7 @@ fn common_multiple(a: u64, b: u64) -> u64 {
 }
 
 /// Returns after how many bars all entries repeat.
-fn period(entries: &Sequence) -> u64 {
+fn period<T: Entry>(entries: &Sequence<T>) -> u64 {
     entries
         .iter()
         .map(|(term, _)| term.period())
@@ -165,7 +187,13 @@ fn period(entries: &Sequence) -> u64 {
 }
 
 /// Adds the events of entries that share the time from `start` for `length` bars.
-fn events(entries: &Sequence, start: f64, length: f64, bar: u64, found: &mut Vec<Event>) {
+fn events<T: Entry>(
+    entries: &Sequence<T>,
+    start: f64,
+    length: f64,
+    bar: u64,
+    found: &mut Vec<Event<T>>,
+) {
     let total = f64::from(entries.iter().map(|(_, count)| count).sum::<u32>());
     let mut before = 0;
     for (term, count) in entries {
@@ -175,10 +203,10 @@ fn events(entries: &Sequence, start: f64, length: f64, bar: u64, found: &mut Vec
     }
 }
 
-impl Term {
+impl<T: Entry> Term<T> {
     /// Returns whether a `< >` in this entry holds one of its entries for another bar.
     fn holds_bars(&self) -> bool {
-        let any = |entries: &Sequence| entries.iter().any(|(term, _)| term.holds_bars());
+        let any = |entries: &Sequence<T>| entries.iter().any(|(term, _)| term.holds_bars());
         match self {
             Self::Rest | Self::Note(_) => false,
             Self::Group(sequences) => sequences.iter().any(any),
@@ -202,7 +230,7 @@ impl Term {
     ///
     /// An entry that `< >` holds is stretched over all of its bars. Something that alternates
     /// inside `< >` moves on each time its turn comes, not every bar.
-    fn events(&self, start: f64, length: f64, bar: u64, found: &mut Vec<Event>) {
+    fn events(&self, start: f64, length: f64, bar: u64, found: &mut Vec<Event<T>>) {
         match self {
             Self::Rest => {}
             Self::Note(step) => found.push(Event {
@@ -231,7 +259,7 @@ impl Term {
     }
 
     /// Adds every step this entry can ever play.
-    fn steps(&self, found: &mut Vec<Step>) {
+    fn steps(&self, found: &mut Vec<T>) {
         let entries = match self {
             Self::Rest => return,
             Self::Note(step) => return found.push(*step),
@@ -242,9 +270,9 @@ impl Term {
     }
 }
 
-impl Pattern {
+impl<T: Entry> Pattern<T> {
     /// Returns the events that start or are still held in a bar, counted from 0.
-    pub fn events(&self, bar: u64) -> Vec<Event> {
+    pub fn events(&self, bar: u64) -> Vec<Event<T>> {
         let mut found = Vec::new();
         events(&self.0, 0.0, 1.0, bar, &mut found);
         found
@@ -256,24 +284,31 @@ impl Pattern {
     }
 
     /// Returns every step in the pattern.
-    pub fn steps(&self) -> Vec<Step> {
+    pub fn steps(&self) -> Vec<T> {
         let mut found = Vec::new();
         self.0.iter().for_each(|(term, _)| term.steps(&mut found));
         found
     }
 
-    /// Returns whether exactly one step without `b` or `#` sounds at any time, as chords need.
-    pub fn is_chord_sequence(&self) -> bool {
+    /// Returns whether there is exactly one entry at any time, without rests or `,`.
+    pub fn is_single(&self) -> bool {
         /// Checks the entries, and everything inside them.
-        fn single(entries: &Sequence) -> bool {
+        fn single<T>(entries: &Sequence<T>) -> bool {
             entries.iter().all(|(term, _)| match term {
                 Term::Rest => false,
-                Term::Note(step) => step.shift == 0,
+                Term::Note(_) => true,
                 Term::Group(sequences) => sequences.len() == 1 && single(&sequences[0]),
                 Term::Alternate(entries) => single(entries),
             })
         }
         single(&self.0)
+    }
+}
+
+impl Pattern {
+    /// Returns whether exactly one step without `b` or `#` sounds at any time, as chords need.
+    pub fn is_chord_sequence(&self) -> bool {
+        self.is_single() && self.steps().iter().all(|step| step.shift == 0)
     }
 }
 
@@ -371,7 +406,10 @@ mod tests {
             "<1 <3 _>>",
             &deep,
         ] {
-            assert!(Pattern::try_from(text.to_string()).is_err(), "{text:.20}");
+            assert!(
+                Pattern::<Step>::try_from(text.to_string()).is_err(),
+                "{text:.20}"
+            );
         }
     }
 
@@ -383,6 +421,17 @@ mod tests {
         }
         for text in ["1 ~", "[1,3]", "<1 b7>", "<1 [4 ~]>"] {
             assert!(!pattern(text).is_chord_sequence(), "{text}");
+        }
+    }
+
+    /// Patterns of loudness have the same notation, but their entries are numbers from 0 to 1.
+    #[test]
+    fn reads_loudness() {
+        let read = |text: &str| Pattern::<f64>::try_from(text.to_string());
+        let steps = |text| read(text).unwrap().steps();
+        assert_eq!(steps("1 0.4 <.7 0>"), [1.0, 0.4, 0.7, 0.0]);
+        for text in ["1.1", "-0.5", "nan", "inf", "b1", "loud", ""] {
+            assert!(read(text).is_err(), "{text}");
         }
     }
 }

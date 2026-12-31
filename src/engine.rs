@@ -56,9 +56,11 @@ struct Voice {
     layer: String,
     /// Position at which it starts.
     start: u64,
+    /// What its loudness is multiplied with, besides the gain of its layer.
+    accent: f64,
     /// What its samples are multiplied with.
     gain: f64,
-    /// What the gain glides to: that of its layer, or 0 once the note is cut.
+    /// What the gain glides to: that of its layer times the accent, or 0 once the note is cut.
     target: f64,
     /// Whether it ends as soon as it is silent.
     cut: bool,
@@ -162,7 +164,7 @@ impl Engine {
         for voice in &mut self.voices {
             match next.layers.get(&voice.layer) {
                 Some(layer) if !voice.cut && !changed.contains(&voice.layer) => {
-                    voice.target = layer.gain();
+                    voice.target = layer.gain() * voice.accent;
                 }
                 _ => (voice.target, voice.cut) = (0.0, true),
             }
@@ -189,8 +191,9 @@ impl Engine {
             let voice = Voice {
                 layer: note.name.to_string(),
                 start: self.position_of(self.bar as f64 + note.start),
-                gain: layer.gain(),
-                target: layer.gain(),
+                accent: note.accent,
+                gain: layer.gain() * note.accent,
+                target: layer.gain() * note.accent,
                 cut: false,
                 tone: tone(&layer.settings, pitches, secs, self.rate)
                     .expect("`playable` tried every pitch"),
@@ -740,6 +743,25 @@ mod tests {
         assert_eq!(second, [(b.clone(), 0.1), (a, 0.3)]);
         assert_eq!(voices(&mut engine, 2.0), [(b, 0.1)]);
         assert_eq!(engine.voices[0].start, 0);
+    }
+
+    /// Accents set how loud notes start, and a new level keeps them. New accents leave ringing notes
+    /// alone.
+    #[test]
+    fn accents_scale_the_level() {
+        let layer = |level, accents| {
+            format!(
+                "layers.a = {{ pattern = \"<1 _ _ _> \", level = {level}, accents = \"{accents}\" }}"
+            )
+        };
+        let mut engine = engine(&layer(0.4, "0.5")).unwrap();
+        change(&mut engine, 1, &layer(0.2, "0.5"));
+        change(&mut engine, 2, &layer(0.2, "1"));
+        for gain in [0.2, 0.1, 0.1] {
+            peaks(&mut engine, 2.0);
+            assert_eq!(engine.voices.len(), 1);
+            assert_eq!(engine.voices[0].gain, gain);
+        }
     }
 
     /// Nothing jumps when a held note is cut and starts again: the steps between samples stay as

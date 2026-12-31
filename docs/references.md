@@ -55,6 +55,7 @@ The web pages behind the facts and formulas in `tmbr`, and where each is used. E
 - **Recipes and built-in sounds:** apart from the ratios above, their settings are guesses at what sounds right, not measurements of instruments.
 - **Defaults and limits:** choices made for `tmbr`, such as the stereo spread of 0.5. The limit of 1000 sine waves, counting an FM partial as three, a filter as three and its wobble as two more, drive as 32, and vibrato, tremolo and a pitch glide together as three, come from measuring one Mac.
 - **The session's window:** the `stty` options and the codes that clear the terminal are from general knowledge, and were tried on macOS.
+- **Accents:** that 0.9 is less than 1 dB quieter than 1 is calculated. That a drum sounds brighter when it is hit harder is general knowledge.
 - **MIDI:** a note with a velocity of 0 counts as released is general knowledge. That macOS needs a run loop to find pedals plugged in later was measured.
 - **Vibrato and tremolo:** which depths and rates sound natural is from general knowledge.
 - **Unison:** how often copies pulse, how loud they are on average, and that no overtone starts silent with the points in `STARTS` in `src/sound/unison.rs` are calculated. What the numbers of copies and the amounts of detuning sound like, and that a 12-string guitar has its top two pairs in unison and the others an octave apart, are from general knowledge.

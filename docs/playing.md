@@ -49,6 +49,7 @@ An edit is a line of a groove file. It changes what it names and nothing else:
     tmbr edit 'layers.kick = { sound = "kick", pattern = "1 ~ 1 ~", follow = "none", pitch = 55 }'     # add percussion, only if asked
     tmbr edit 'layers.bass.level = 0.2'                      # turn it down
     tmbr edit 'layers.bass.settings.cutoff = 700'            # make it brighter
+    tmbr edit 'layers.kick.accents = "1 0.6"'                # play its second half quieter
     tmbr edit 'key = "A minor"' 'tempo = 88' --in 4          # both, in 4 bars
     tmbr edit 'layers.pad.mute = true'                       # silence a layer but keep it
     tmbr edit 'remove layers.bass'                           # take it out
@@ -58,9 +59,9 @@ Put each edit in single quotes, and text values in double quotes inside them. Ed
 
 Changes land on the next bar, or with `--in 4` four bars after the current one. The answer names the bar, such as `lands on bar 9`. A change that comes too late for the next bar takes the one after it.
 
-- A layer's loop keeps its place unless you change its `pattern`. A new pattern starts with its first entry on the bar it lands on, and so do new `chords`.
+- A layer's loop keeps its place unless you change its `pattern`. A new pattern starts with its first entry on the bar it lands on, and so do new `chords`. The `accents` are a loop of their own: they change without touching the notes, and keep their place when the `pattern` changes.
 - Setting `sound` drops the layer's old `settings`. To keep some, give them again in the same command.
-- When a change alters the notes or sound of a layer, its ringing notes fade at the bar line. Other layers ring on. A new `tempo` or `beats` does this to every layer, and notes that are still held start again.
+- When a change alters the notes or sound of a layer, its ringing notes fade at the bar line. Other layers ring on. New `accents` only count for notes that start after them. A new `tempo` or `beats` does this to every layer, and notes that are still held start again.
 - A planned change that no longer fits because of a later one is dropped as a whole. The answer and `tmbr status` say so.
 - A `sound` can also be the person's own, from `~/.config/tmbr/sounds/`. You can [make one](grooves.md#your-own-sounds) if they ask to keep a sound.
 
@@ -93,7 +94,7 @@ These don't wait for the bar:
 
     tmbr status         # the music as a groove file, then the bar and what is planned
 
-[Grooves](grooves.md) explains the key, chords, layers, patterns and sounds. `tmbr --help` lists what `settings` can contain, except `pitches`, `duration` and `volume`.
+[Grooves](grooves.md) explains the key, chords, layers, patterns, accents and sounds. `tmbr --help` lists what `settings` can contain, except `pitches`, `duration` and `volume`.
 
 ## Pedals
 

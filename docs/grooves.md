@@ -46,6 +46,7 @@ level = 0.05
 
 [layers.tick]
 pattern = "1 1 1 1"
+accents = "1 0.5 0.7 0.5"       # the first beat is the loudest
 follow = "none"                 # not part of the harmony
 pitch = 1000
 settings = { overtones = 0, decay = 0.05 }
@@ -77,6 +78,7 @@ Each layer is a table named `[layers.name]`. Names use lowercase letters, digits
 | `settings` | | Changes to the sound, with the names from [Settings](settings.md). `pitches`, `duration` and `volume` aren't allowed, because the pattern and `level` set them |
 | `octave` | 3 | Octave of step 1, 0 to 9, as on a piano: middle C starts octave 4, and a guitar's lowest string is E in octave 2 |
 | `level` | 0.3 | Loudness, 0 to 1. A chord is as loud as a single note |
+| `accents` | `"1"` | How loud each note is, as a share of `level`. See [Accents](#accents) |
 | `mute` | false | Silences the layer |
 | `follow` | `"chords"` | What steps count from: `"chords"`, `"key"` to stay put when the chord changes, or `"none"` to play `pitch` for every step |
 | `pitch` | | Hz, only with `follow = "none"` |
@@ -103,6 +105,27 @@ Layers count their steps from the current chord. Over the chord on step 6 of E m
 The notation is a small part of [TidalCycles' mini-notation](https://tidalcycles.org/docs/reference/mini_notation/), and other Tidal symbols are errors. Unlike in Tidal, steps count from 1.
 
 Patterns of different lengths drift against each other, which suits ambient music: try `<1 ~ ~ 5 ~>` over `<8 ~ 7>`.
+
+## Accents
+
+`accents` makes some notes of a layer louder than others, so that it sounds less like a machine. It is a loop of numbers from 0 to 1, separate from the notes, and each note's loudness is `level` times the number it starts on:
+
+    [layers.hats]
+    sound = "hi-hat"
+    pattern = "1 1 1 1 1 1 1 1"
+    accents = "1 0.1 0.4 0.1 1 0.1 0.4 0.2"
+    follow = "none"
+    pitch = 1000
+    level = 0.25
+
+For a gentler feel, bring the numbers closer together, such as `1 0.4 0.7 0.4`.
+
+- It is written like a [pattern](#patterns), with `_`, `[ ]` and `< >`, but without `~` and `,`. Use 0 for a silent note.
+- The bar is split by the numbers, not by the notes: with `1 0.5`, every note in the second half of the bar is at half the level.
+- `<1 0.6>` plays every other bar quieter. `accents = "<0.2 0.4 0.6 0.8 1>"` gets louder over five bars, then starts again.
+- Accents only make notes quieter than `level`, so raise it if the layer gets too quiet. To give a number to one note of a chord only, put that note in a layer of its own.
+- They change the loudness, not the tone. A real drum also sounds brighter when it is hit harder.
+- Use clear differences, such as 1 and 0.5: 0.9 is less than 1 dB quieter than 1. Avoid 0 for many notes: silent notes still count towards the [limits](#limits), so use `~` in the pattern instead.
 
 ## Sounds
 
