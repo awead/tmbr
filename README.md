@@ -2,7 +2,12 @@
 
 Plays one or more pitches, each with its harmonic overtone series, in stereo or mono.
 
-    cargo install --path .
+Install it with Rust 1.88 or later. Linux also needs the ALSA headers, `libasound2-dev` on Debian and Ubuntu.
+
+    cargo install --locked --git https://github.com/awead/tmbr
+
+In a copy of this repository, `cargo install --locked --path .` installs that copy instead. Then play something:
+
     tmbr                                               # A440 with 8 overtones
     tmbr -p 220,277.18,329.63 -o 12 -d 4               # A major chord
     tmbr -p 440 --rolloff 2                            # overtones fade faster
@@ -82,3 +87,7 @@ levels = [0.6, 1, 0.8, 0.4, 0.9, 0.3, 0.3, 0.2]  # optional, one per ratio
 Without `levels`, `rolloff` applies to the ratio: a partial at ratio r has amplitude 1/r^rolloff.
 
 With `decay`, higher partials fade faster: one at n times the pitch rings for 1/n as long. `duration` still sets when the sound stops, so make it at least as long as `decay` to hear the whole ring.
+
+## License
+
+[MIT](LICENSE)
