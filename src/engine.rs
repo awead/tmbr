@@ -5,7 +5,10 @@
 //! must take effect at once and so can't be done ahead.
 
 use crate::{
-    arrangement::{Arrangement, Layer, Note, notation::EPSILON},
+    arrangement::{
+        Arrangement, Layer, Note,
+        notation::{EPSILON, Play},
+    },
     sound::{Options, Tone},
 };
 use rodio::{ChannelCount, Sample, SampleRate, Source, mixer::Mixer};
@@ -430,13 +433,15 @@ fn most_at_once(arrangement: &Arrangement, layer: &Layer, ring: f64) -> Result<u
     if bars > MAX_BARS {
         return Err("its release is too long, or its pattern takes too many bars to repeat".into());
     }
+    let voices = arrangement.most_voices(layer) as i32;
     let mut changes = Vec::new();
     for bar in 0..bars as u64 {
         for event in pattern.events(bar).iter().filter(|e| e.starts_here()) {
             let (start, length) = arrangement.times(layer, event);
             let start = bar as f64 + start;
-            changes.push((start, 1));
-            changes.push((start + length + ring - EPSILON, -1));
+            let notes = if event.step == Play::Chord { voices } else { 1 };
+            changes.push((start, notes));
+            changes.push((start + length + ring - EPSILON, -notes));
         }
     }
     changes.sort_by(|a, b| a.partial_cmp(b).expect("times are numbers"));
@@ -886,6 +891,21 @@ mod tests {
         assert!(engine(chords).is_err());
     }
 
+    /// The lowest E is just high enough to play, but voices led from there can go too low.
+    #[test]
+    fn refuses_voices_that_can_go_too_low() {
+        let low = |pattern: &str| {
+            let groove = format!(
+                "tempo = 120\nkey = \"E major\"\nchords = \"<1 5>\"\n\
+                 [layers.a]\npattern = \"{pattern}\"\noctave = 0"
+            );
+            let arrangement = Arrangement::parse(&groove, &built_in).unwrap();
+            playable(arrangement, rate(), false)
+        };
+        assert!(low("1").is_ok());
+        assert!(low("chord").is_err());
+    }
+
     /// A quarter note that rings on for 1.1 bars lasts 1.35, so six overlap when each starts. Notes
     /// that only follow each other don't overlap, however the bar is divided or swung. Swing can bring
     /// ringing notes together.
@@ -906,6 +926,8 @@ mod tests {
         assert_eq!(swung(0.75, "1 1 1 1 1 1 1 1", 0.1), 3);
         assert_eq!(most("1 1 1 1", 1.1), 6);
         assert_eq!(most("<[1,3,5] _>", 1.0), 6);
+        assert_eq!(most("<chord _>", 1.0), 6);
+        assert_eq!(most("<[1,3,5,8,10] chord>", 0.0), 5);
     }
 
     /// A chord plays if each of its notes does, even where a steep rolloff makes them enormous.

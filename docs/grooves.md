@@ -8,6 +8,7 @@ A groove is a TOML file with a tempo, a key, a chord sequence and any number of 
     tmbr groove grooves/bright-bells.toml           # bright bells, a plucked arpeggio, bass and hi-hats
     tmbr groove grooves/acid-line.toml              # an overdriven bass line, a wide pad and a kick
     tmbr groove grooves/blues-shuffle.toml          # a twelve-bar blues with swing and accents
+    tmbr groove grooves/smooth-chords.toml          # chords outside the key, with smooth voice leading
     tmbr groove grooves/slow-beat.toml              # only the drums
     tmbr groove grooves/simple-beat.toml            # the built-in kick, snare and hi-hat
     tmbr groove grooves/night-drive.toml -v 0.3     # quieter
@@ -63,10 +64,10 @@ Only `tempo`, `key` and one layer with a `pattern` are required.
 | `tempo` | | Beats per minute. In 6/8, count the eighths |
 | `beats` | 4 | Beats in a bar: 3 for a waltz, 6 for 6/8 |
 | `key` | | A note from `A` to `G`, with `#` or `b` if needed, and a mode: major, minor, dorian, phrygian, lydian, mixolydian or locrian |
-| `chords` | `"1"` | The chord sequence: a [pattern](#patterns) of steps, without `~`, `,`, `b` or `#` |
+| `chords` | `"1"` | The chord sequence: a [pattern](#patterns) of steps, without `~` or `,`. A step can have a type, such as `5dom7`. See [Chords](#chords) |
 | `swing` | 0.5 | How much of each pair of notes the first one gets, 0.5 to 0.75; 0.5 is none. See [Swing](#swing) |
 | `swing-grid` | 8 | Which notes swing: 8 for eighths, 16 for sixteenths |
-| `strict` | false | Refuses `b` and `#` in the layers, so every note is in the key. A layer with `follow = "none"` can have any `pitch` |
+| `strict` | false | Refuses `b` and `#` in the layers, and [chords](#chords) with notes outside the key, so every note is in the key. A layer with `follow = "none"` can have any `pitch` |
 | `tuning` | `"equal"` | `"equal"` matches guitars and pianos. `"pure"` tunes each note as a simple ratio to the first note of the key: chords on step 1 are smooth, but some others, such as the one on step 2 of a major key, are rough |
 | `reference` | 440 | The A to tune to. Use it if your instrument isn't at 440 Hz |
 
@@ -102,13 +103,70 @@ A pattern fills one bar and repeats. Numbers are steps of the key: in E minor, 1
 | `,` inside `[ ]` | Play together | `[1,3,5]` |
 | `< >` | A different entry each bar | `<1 6 3 7>` |
 | `_` inside `< >` | Hold the entry before it for another bar | `<1 _ 5 _>`, only if the `< >` is the whole pattern |
-| `b` or `#` before a step | A semitone lower or higher | `b5`, `#7` |
+| `chord` | All notes of the current chord, led smoothly from the one before. See [Voice leading](#voice-leading) | `<chord _>` |
+| `b` or `#` before a step | A semitone lower or higher. In `chords`, it also needs a [type](#chords) | `b5`, `#7` |
 
-Layers count their steps from the current chord. Over the chord on step 6 of E minor, which is C, the pattern `[1,3,5]` plays C, E and G. A note keeps the chord it starts on. The type of each chord comes from the key, so step 5 of a minor key is a minor chord. For the major one, write `#3` in the layer over that chord.
+Layers count their steps from the current chord. Over the chord on step 6 of E minor, which is C, the pattern `[1,3,5]` plays C, E and G. A note keeps the chord it starts on. The type of each chord comes from the key, so step 5 of a minor key is a minor chord, unless you give it another [type](#chords).
 
 The notation is a small part of [TidalCycles' mini-notation](https://tidalcycles.org/docs/reference/mini_notation/), and other Tidal symbols are errors. Unlike in Tidal, steps count from 1.
 
 Patterns of different lengths drift against each other, which suits ambient music: try `<1 ~ ~ 5 ~>` over `<8 ~ 7>`.
+
+## Chords
+
+A number in `chords` is a chord of the key. To get another chord, write its type right after the number, and `b` or `#` before the number if the chord starts on a note outside the key:
+
+    key = "A minor"
+    chords = "<1 b2major 5dom7 1min7>"    # Am, Bb, E7, Am7
+
+    [layers.pad]
+    sound = "warm-pad"
+    pattern = "[1,3,5,7]"                 # 7 adds the seventh
+    octave = 2
+
+| Type | Chord | Semitones of steps 1, 3, 5 and 7 |
+|---|---|---|
+| `major` | Major | 0 4 7 |
+| `minor` | Minor | 0 3 7 |
+| `dim` | Diminished | 0 3 6 |
+| `aug` | Augmented | 0 4 8 |
+| `sus2` | Suspended second | 0 2 7 |
+| `sus4` | Suspended fourth | 0 5 7 |
+| `maj7` | Major seventh | 0 4 7 11 |
+| `dom7` | Dominant seventh, as in G7 | 0 4 7 10 |
+| `min7` | Minor seventh | 0 3 7 10 |
+| `minmaj7` | Minor with a major seventh | 0 3 7 11 |
+| `m7b5` | Half-diminished | 0 3 6 10 |
+| `dim7` | Diminished seventh | 0 3 6 9 |
+
+- The type says what the steps of the layers mean, not which of them play. A layer with `[1,3,5]` plays three notes over `5dom7`; the seventh sounds only where a pattern has step 7.
+- Steps 8, 10, 12 and 14 are the same notes an octave higher. The steps between, 2, 4 and 6, stay in the key, and so does 7 if the type has none.
+- With `b` or `#` the type is required: `b7major`, not `b7`. Don't write `57` for a seventh chord on step 5: that is step 57. Write `5dom7`.
+- `follow = "key"` ignores the chords, so such a layer can clash with one outside the key.
+
+A single note outside the key needs only `b` or `#` in a layer's pattern: `1 b2 2 3`. Every note can be reached this way. So can any other chord, of two notes or more: `[1,b5]`, or `[1,b2,5,#7]`. Over a chord with a type, `b` and `#` count from the note of that chord, so over `5dom7`, `b3` is its minor third.
+
+## Voice leading
+
+There are two ways to play a chord in a layer. Written out, as in `[1,3,5]`, it plays exactly those notes, so the whole shape jumps along with the chords. With the word `chord`, `tmbr` chooses the notes, so that each voice moves as little as possible:
+
+    key = "A minor"
+    chords = "<1 6 3 7>"
+
+    [layers.pad]
+    sound = "warm-pad"
+    pattern = "chord"     # A C E, A C F, G C E, G B D
+
+- `chord` plays every note of the chord that is sounding, also one with a [type](#chords). It has three voices, or four if any type in `chords` has a seventh. Over a chord of three notes, the fourth voice doubles one of them.
+- The voices begin at the notes of the key's own chord, 1, 3 and 5, in the layer's `octave`, and go to the nearest notes of the first chord from there.
+- A chord that is written out sets the voices for each `chord` after it: every note is a voice, in the order written. After `[1,5,10]` in `<[1,5,10] chord chord chord>`, the first voice goes on from 1, the second from 5 and the third from 10. So this is how to choose the voicing, and the number of voices. If there are fewer voices than notes in a chord, the last voice splits.
+- Written chords that follow each other work the same way, but you lead them: the first note of one goes to the first note of the next, and so on. With [`pitch-spread`](settings.md#pitch-spread), that order is also the place of each voice, from left to right.
+- A single note, such as those of a melody, doesn't change the voices.
+- No voice goes further than seven semitones up or down from where it began, so the chords stay in their register. In octave 0, that can be too low to play.
+- The voices begin again whenever the pattern and `chords` begin together again, after 64 bars at most, and when a change to either lands. So a loop sounds the same each time.
+- `chord` needs `follow = "chords"`, the default. Chords with custom notes have to be written out.
+
+The bass usually sounds better on the root than led: give it a layer of its own, with `1`.
 
 ## Accents
 
@@ -208,4 +266,4 @@ In a session, a layer keeps its sound as it was when you set it. After changing 
 
 ## Limits
 
-About 1000 sine waves can sound at once on a device at 48000 Hz, 500 at 96000 Hz and 250 at 192000 Hz. Every pitch and every overtone is one, FM triples that, each `unison` copy counts in full, so 7 copies are 7 times as many, each note's noise counts as one more, a [`string`](settings.md#string) as three for each pitch and copy, or five with `vibrato` or `pitch-start`, each note's `cutoff` and `low-cut` as three each, a `cutoff-wobble` as two more, `drive` as 32 for each note at 48000 Hz, 16 at 96000 and 8 at 192000, `vibrato`, `tremolo` and `pitch-start` together as three, and notes that are still fading count too. A groove that could go above the limit is refused before it plays, and so is a change in a session. For a thick sound that fits, use 3 copies or lower `settings.overtones`. With `string = 1` there are no overtones to count, so plucked notes are light.
+About 1000 sine waves can sound at once on a device at 48000 Hz, 500 at 96000 Hz and 250 at 192000 Hz. Every pitch and every overtone is one, a `chord` has as many pitches as voices, FM triples that, each `unison` copy counts in full, so 7 copies are 7 times as many, each note's noise counts as one more, a [`string`](settings.md#string) as three for each pitch and copy, or five with `vibrato` or `pitch-start`, each note's `cutoff` and `low-cut` as three each, a `cutoff-wobble` as two more, `drive` as 32 for each note at 48000 Hz, 16 at 96000 and 8 at 192000, `vibrato`, `tremolo` and `pitch-start` together as three, and notes that are still fading count too. A groove that could go above the limit is refused before it plays, and so is a change in a session. For a thick sound that fits, use 3 copies or lower `settings.overtones`. With `string = 1` there are no overtones to count, so plucked notes are light.

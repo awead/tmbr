@@ -7,7 +7,7 @@ paradigm: 'single-writer session with thin clients around a pure music core'
 scope: 'Live sessions in which an LLM plays tmbr and a person directs it'
 status: final
 created: '2026-12-29'
-updated: '2026-12-29'
+updated: '2026-12-31'
 binds: [all]
 sources: ['AGENTS.md', 'src/']
 companions: []
@@ -106,13 +106,13 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `notation`, `music`, `arrangement`
 - **Prevents:** wrong notes by accident, and layers that ignore a key change
-- **Rule:** Steps count from 1; 8 is the octave of 1, and lower notes use the layer's octave. In a layer that follows `chords`, step `s` over chord `c` is scale step `c + s - 1`. In layers, `b` or `#` before a step shifts it by a semitone; with `strict` on, both are refused. Only `music` turns steps into Hz, from the key, mode, tuning and reference pitch: equal temperament at A = 440 by default.
+- **Rule:** Steps count from 1; 8 is the octave of 1, and lower notes use the layer's octave. In a layer that follows `chords`, step `s` over chord `c` is scale step `c + s - 1`, unless the chord has a type: that sets steps 1, 3, 5 and, in seventh chords, 7, in every octave, and the other steps stay in the key. `b` or `#` before a step shifts it by a semitone, in layers and before the root of a chord with a type. With `strict` on, both are refused in layers, and so is a chord whose type has a note outside the key. The entry `chord` plays the whole chord: `music` leads each voice the shortest way from the chord before, within seven semitones of where it began. Notes written together play as they are and become the voices, in order. Voices are found from the arrangement and the bar alone, never remembered, so undo and restarts give the same notes. Only `music` turns steps into Hz, from the key, mode, tuning and reference pitch: equal temperament at A = 440 by default.
 
 ### AD-9 — Patterns use a subset of Tidal's mini-notation
 
 - **Binds:** `notation`, chord sequences, layers, saved grooves
 - **Prevents:** competing notations, and symbols that mislead an LLM that knows Tidal
-- **Rule:** One pattern spans one bar, split evenly by spaces. `~` rests; `_` holds the step or group before it, and inside `< >` holds it for another bar; `[ ]` groups; `,` inside `[ ]` plays together; `< >` takes the next entry each bar. Each means what it means in Tidal, except that `< >` starts at its first entry (AD-10). Steps from 1, `b` and `#` are tmbr's own (AD-8). Anything else is an error. Accents use the same parser with numbers from 0 to 1 in place of steps, without `~` and `,`: each note's loudness is the level times the accent it starts on. They stay apart from the pattern, so that a client can change either alone. Swing is a setting too, not a symbol: `arrangement` applies it to the finished events, after each has its chord and accent, and the beat never moves. Chord sequences use the same parser without `~`, `,`, `b` and `#`, and may start with several chords.
+- **Rule:** One pattern spans one bar, split evenly by spaces. `~` rests; `_` holds the step or group before it, and inside `< >` holds it for another bar; `[ ]` groups; `,` inside `[ ]` plays together; `< >` takes the next entry each bar. Each means what it means in Tidal, except that `< >` starts at its first entry (AD-10). Steps from 1, `b`, `#` chord types such as `5dom7` and the word `chord` are tmbr's own (AD-8). Anything else is an error. Accents use the same parser with numbers from 0 to 1 in place of steps, without `~` and `,`: each note's loudness is the level times the accent it starts on. They stay apart from the pattern, so that a client can change either alone. Swing is a setting too, not a symbol: `arrangement` applies it to the finished events, after each has its chord and accent, and the beat never moves. Chord sequences use the same parser without `~` and `,`, with an optional type after each step, and may start with several chords.
 
 ### AD-10 — Where a loop starts
 
@@ -216,7 +216,6 @@ Build order; each step works by itself:
 | Listening to the guitar | Would be a client that sends commands or reports; blind for now |
 | Speech to text and hold-to-talk | Outside `tmbr`; the tool that types speech to the LLM must provide the hold key. Choose it before the first voice demo |
 | Music that evolves by itself | The user wants only requested changes |
-| Chord types outside the key, such as a major fifth in minor | Chord sequences stay in the key; layers can write `#` or `b` |
 | More Tidal symbols | Additions to `notation` that change no rule above |
 | Windows | Not needed; only the socket would change |
 | A terminal library | `stty` and two escape codes are enough for the window so far |

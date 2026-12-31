@@ -3,7 +3,7 @@
 //! A pattern fills one bar. `1 3 5 8` splits it evenly, `~` rests, `_` holds, `[ ]` fits several
 //! entries into one place, `[1,3,5]` plays together, and `<1 6>` takes the next entry each bar.
 
-use super::music::Step;
+use super::music::{CHORDS, Chord, Step};
 use serde::Deserialize;
 
 /// Deepest that brackets may be nested, so that no input can exhaust the stack.
@@ -24,6 +24,25 @@ pub trait Entry: Copy {
     fn read(word: &str) -> Result<Self, String>;
 }
 
+/// What a layer plays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Play {
+    /// One note.
+    Step(Step),
+    /// `chord`: all notes of the current chord, each led there from the chord before.
+    Chord,
+}
+
+impl Entry for Play {
+    /// Reads a step, or the word `chord`.
+    fn read(word: &str) -> Result<Self, String> {
+        match word {
+            "chord" => Ok(Self::Chord),
+            _ => Step::read(word).map(Self::Step),
+        }
+    }
+}
+
 impl Entry for Step {
     /// Reads a step such as `3`, `b3` or `#4`.
     fn read(word: &str) -> Result<Self, String> {
@@ -37,8 +56,33 @@ impl Entry for Step {
             .ok()
             .filter(|&number: &u8| number > 0 && digits.bytes().all(|byte| byte.is_ascii_digit()));
         number.map(|number| Self { number, shift }).ok_or_else(|| {
-            format!("`{word}` is not a step like 1, b3 or #4, nor one of ~ _ [ ] , < >")
+            format!(
+                "`{word}` is not a step like 1, b3 or #4, nor `chord`, nor one of ~ _ [ ] , < >"
+            )
         })
+    }
+}
+
+impl Entry for Chord {
+    /// Reads a step such as `5`, or a step with a type such as `5dom7` or `b2major`.
+    fn read(word: &str) -> Result<Self, String> {
+        let number = word.trim_start_matches(['b', '#']);
+        let name = number.trim_start_matches(|c: char| c.is_ascii_digit());
+        let root = Step::read(&word[..word.len() - name.len()]).ok();
+        let tones = match name {
+            "" => Some(&[][..]),
+            _ => CHORDS.iter().find(|(n, _)| *n == name).map(|(_, t)| *t),
+        };
+        let chord = root.zip(tones).map(|(root, tones)| Self { root, tones });
+        chord
+            .filter(|chord| chord.root.shift == 0 || !chord.tones.is_empty())
+            .ok_or_else(|| {
+                let types = CHORDS.map(|(name, _)| name).join(", ");
+                format!(
+                    "`{word}` is not a chord like 1, 5dom7 or b2major, nor one of _ [ ] < >; \
+                     after b or # it needs a type; types: {types}"
+                )
+            })
     }
 }
 
@@ -67,7 +111,7 @@ enum Term<T> {
 
 /// A note of a pattern, timed in bars from the start of the bar that was asked for.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Event<T = Step> {
+pub struct Event<T = Play> {
     /// When it starts; negative if it is held from an earlier bar.
     pub start: f64,
     /// How long it lasts.
@@ -91,7 +135,7 @@ impl<T> Event<T> {
 /// A pattern that repeats for as long as it plays.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(try_from = "String", bound = "T: Entry")]
-pub struct Pattern<T = Step>(Sequence<T>);
+pub struct Pattern<T = Play>(Sequence<T>);
 
 impl<T: Entry> TryFrom<String> for Pattern<T> {
     type Error = String;
@@ -170,7 +214,7 @@ fn group<'a, T: Entry>(
 }
 
 /// Returns the least common multiple, or the greatest possible number if it is larger than that.
-fn common_multiple(a: u64, b: u64) -> u64 {
+pub fn common_multiple(a: u64, b: u64) -> u64 {
     let (mut divisor, mut rest) = (a, b);
     while rest > 0 {
         (divisor, rest) = (rest, divisor % rest);
@@ -305,19 +349,12 @@ impl<T: Entry> Pattern<T> {
     }
 }
 
-impl Pattern {
-    /// Returns whether exactly one step without `b` or `#` sounds at any time, as chords need.
-    pub fn is_chord_sequence(&self) -> bool {
-        self.is_single() && self.steps().iter().all(|step| step.shift == 0)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Returns a pattern.
-    fn pattern(text: &str) -> Pattern {
+    fn pattern(text: &str) -> Pattern<Step> {
         Pattern::try_from(text.to_string()).unwrap()
     }
 
@@ -402,25 +439,46 @@ mod tests {
             "1*2",
             "1?",
             "bd",
+            "chords",
+            "bchord",
             "1 <3 _>",
             "<1 <3 _>>",
             &deep,
         ] {
             assert!(
-                Pattern::<Step>::try_from(text.to_string()).is_err(),
+                Pattern::<Play>::try_from(text.to_string()).is_err(),
                 "{text:.20}"
             );
         }
     }
 
-    /// Chords need one plain step at every moment.
+    /// Chords need one entry at every moment.
     #[test]
     fn recognizes_chord_sequences() {
         for text in ["1", "<1 6 3 7>", "<1 _ [4 5]>", "1 5"] {
-            assert!(pattern(text).is_chord_sequence(), "{text}");
+            assert!(pattern(text).is_single(), "{text}");
         }
-        for text in ["1 ~", "[1,3]", "<1 b7>", "<1 [4 ~]>"] {
-            assert!(!pattern(text).is_chord_sequence(), "{text}");
+        for text in ["1 ~", "[1,3]", "<1 [4 ~]>"] {
+            assert!(!pattern(text).is_single(), "{text}");
+        }
+    }
+
+    /// A chord is a step with a type, which can only be left out if the step is in the key.
+    #[test]
+    fn reads_chords() {
+        let read = |text: &str| Pattern::<Chord>::try_from(text.to_string());
+        let chords = read("<1 _ [5dom7 b2m7b5]>").unwrap().steps();
+        let roots: Vec<_> = chords
+            .iter()
+            .map(|c| (c.root.number, c.root.shift))
+            .collect();
+        assert_eq!(roots, [(1, 0), (5, 0), (2, -1)]);
+        let tones: [&[i32]; 3] = [&[], &[0, 4, 7, 10], &[0, 3, 6, 10]];
+        assert!(chords.iter().map(|chord| chord.tones).eq(tones));
+        for text in [
+            "b7", "major", "0major", "5Major", "5dom", "bb2major", "5 major", "5é",
+        ] {
+            assert!(read(text).is_err(), "{text}");
         }
     }
 
