@@ -5,10 +5,7 @@
 //! must take effect at once and so can't be done ahead.
 
 use crate::{
-    arrangement::{
-        Arrangement, Note,
-        notation::{EPSILON, Pattern},
-    },
+    arrangement::{Arrangement, Layer, Note, notation::EPSILON},
     sound::{Options, Tone},
 };
 use rodio::{ChannelCount, Sample, SampleRate, Source, mixer::Mixer};
@@ -110,7 +107,7 @@ fn playable(
             let tone = tone(&layer.settings, vec![pitch], 1.0, rate).map_err(error)?;
             heaviest = heaviest.max(tone.sines());
         }
-        sines += (heaviest * most_at_once(&layer.pattern, ring).map_err(error)?) as f64;
+        sines += (heaviest * most_at_once(&arrangement, layer, ring).map_err(error)?) as f64;
     }
     let limit = (MAX_SINES * 48_000.0 / f64::from(rate.get())).floor();
     if sines > limit {
@@ -420,14 +417,15 @@ fn tone(
     Tone::new(options, rate)
 }
 
-/// Returns the most notes of a pattern that ever sound at once, if each rings on for `ring` bars.
+/// Returns the most notes of a layer that ever sound at once, if each rings on for `ring` bars.
 ///
 /// Each ends a little early here, or rounding errors would make it overlap the next one.
 ///
 /// # Errors
 ///
 /// Fails if that would take too many bars to find out.
-fn most_at_once(pattern: &Pattern, ring: f64) -> Result<usize, String> {
+fn most_at_once(arrangement: &Arrangement, layer: &Layer, ring: f64) -> Result<usize, String> {
+    let pattern = &layer.pattern;
     let bars = 2.0 * pattern.period() as f64 + ring.ceil();
     if bars > MAX_BARS {
         return Err("its release is too long, or its pattern takes too many bars to repeat".into());
@@ -435,9 +433,10 @@ fn most_at_once(pattern: &Pattern, ring: f64) -> Result<usize, String> {
     let mut changes = Vec::new();
     for bar in 0..bars as u64 {
         for event in pattern.events(bar).iter().filter(|e| e.starts_here()) {
-            let start = bar as f64 + event.start;
+            let (start, length) = arrangement.times(layer, event);
+            let start = bar as f64 + start;
             changes.push((start, 1));
-            changes.push((start + event.length + ring - EPSILON, -1));
+            changes.push((start + length + ring - EPSILON, -1));
         }
     }
     changes.sort_by(|a, b| a.partial_cmp(b).expect("times are numbers"));
@@ -888,15 +887,23 @@ mod tests {
     }
 
     /// A quarter note that rings on for 1.1 bars lasts 1.35, so six overlap when each starts. Notes
-    /// that only follow each other don't overlap, however the bar is divided.
+    /// that only follow each other don't overlap, however the bar is divided or swung. Swing can bring
+    /// ringing notes together.
     #[test]
     fn counts_overlapping_notes() {
-        let most = |text: &str, ring| {
-            most_at_once(&Pattern::try_from(text.to_string()).unwrap(), ring).unwrap()
+        let swung = |swing: f64, text: &str, ring| {
+            let groove = format!("swing = {swing}\nlayers.a.pattern = \"{text}\"");
+            let arrangement = arrangement(&groove).unwrap();
+            most_at_once(&arrangement, &arrangement.layers["a"], ring).unwrap()
         };
+        let most = |text: &str, ring| swung(0.5, text, ring);
         for notes in 1..=32 {
-            assert_eq!(most(&"1 ".repeat(notes), 0.0), 1, "{notes} notes");
+            for swing in [0.5, 0.62, 0.75] {
+                assert_eq!(swung(swing, &"1 ".repeat(notes), 0.0), 1, "{notes} notes");
+            }
         }
+        assert_eq!(most("1 1 1 1 1 1 1 1", 0.1), 2);
+        assert_eq!(swung(0.75, "1 1 1 1 1 1 1 1", 0.1), 3);
         assert_eq!(most("1 1 1 1", 1.1), 6);
         assert_eq!(most("<[1,3,5] _>", 1.0), 6);
     }

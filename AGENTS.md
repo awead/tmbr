@@ -33,7 +33,7 @@ Tests make no sound and need no audio device. Running the binary plays through t
 - `tmbr groove` and `tmbr session` go through these, where only the last knows about samples:
   - `src/arrangement/music.rs`: `Step::hz` turns a step of a key into a frequency.
   - `src/arrangement/notation.rs`: `Pattern` reads the notation and says which notes a bar has, or which accents.
-  - `src/arrangement.rs`: `Arrangement` is the groove file: key, chords and layers. `edited` applies edits to the file's content.
+  - `src/arrangement.rs`: `Arrangement` is the groove file: key, chords, swing and layers. `times` says when a note sounds, with swing, so use it wherever notes are timed. `edited` applies edits to the file's content.
   - `src/engine.rs`: `Engine` keeps time, plays each note as a `Tone`, mixes them and makes changes on the bar. `Playback` is the audio thread's side: it plays finished blocks, sets the volume, limits the mix and fades it out. `Player` holds both together.
 - A live session adds these:
   - `src/command.rs`: what clients can ask, as JSON, and the client side of the socket.

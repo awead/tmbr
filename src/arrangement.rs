@@ -7,7 +7,7 @@ pub mod notation;
 
 use crate::sound::Options;
 use music::{Key, Step, Tuning};
-use notation::Pattern;
+use notation::{EPSILON, Event, Pattern};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use toml::{Table, Value};
@@ -17,6 +17,9 @@ const REPLACES: [(&str, &[&str]); 2] = [
     ("levels", &["overtones", "rolloff"]),
     ("ratios", &["overtones", "harmonics", "inharmonicity"]),
 ];
+
+/// The share of a pair of notes that the first one gets without swing.
+const STRAIGHT: f64 = 0.5;
 
 /// Finds the sound that a layer starts from, given the names of both.
 pub type FindSound<'a> = &'a dyn Fn(&str, &str) -> Result<Options, String>;
@@ -60,6 +63,10 @@ pub struct Layer {
     /// Whether it is silent.
     #[serde(default)]
     mute: bool,
+    /// Its own swing, in place of that of the arrangement.
+    swing: Option<f64>,
+    /// Its own swing grid, in place of that of the arrangement.
+    swing_grid: Option<u32>,
     /// What its steps count from.
     #[serde(default)]
     follow: Follow,
@@ -97,6 +104,12 @@ pub struct Arrangement {
     /// Beats in a bar.
     #[serde(default = "default_beats")]
     beats: u32,
+    /// The share of each pair of notes that the first one gets.
+    #[serde(default = "default_swing")]
+    swing: f64,
+    /// Which notes swing: 8 for eighths or 16 for sixteenths, if a beat is a quarter.
+    #[serde(default = "default_swing_grid")]
+    swing_grid: u32,
     /// The key that steps belong to.
     key: Key,
     /// How the key is tuned.
@@ -122,6 +135,27 @@ pub struct Arrangement {
 /// Returns the beats in a bar if the file doesn't say.
 fn default_beats() -> u32 {
     4
+}
+
+/// Returns no swing.
+fn default_swing() -> f64 {
+    STRAIGHT
+}
+
+/// Returns the swing grid if the file doesn't say.
+fn default_swing_grid() -> u32 {
+    8
+}
+
+/// Checks a swing and its grid.
+fn check_swing(swing: f64, grid: u32) -> Result<(), String> {
+    if !(STRAIGHT..=0.75).contains(&swing) {
+        return Err("swing must be between 0.5, which is none, and 0.75".into());
+    }
+    if ![8, 16].contains(&grid) {
+        return Err("swing-grid must be 8 or 16".into());
+    }
+    Ok(())
 }
 
 /// Returns the usual concert pitch.
@@ -200,7 +234,7 @@ impl Arrangement {
         if !self.chords.is_chord_sequence() {
             return Err("chords can't use ~ , b or #".into());
         }
-        Ok(())
+        check_swing(self.swing, self.swing_grid)
     }
 
     /// Lets every pattern and the chord sequence begin in a bar.
@@ -264,8 +298,50 @@ impl Arrangement {
             && layer(new) == layer(old)
             && new.pattern == old.pattern
             && new.settings == old.settings
+            && self.swings_the_same(before, new, old)
             && (new.follow == Follow::None || key(self) == key(before))
             && (new.follow != Follow::Chords || chords)
+    }
+
+    /// Returns whether a layer's notes come at the same times as before, if its pattern is the same.
+    /// Swing doesn't move what is on the beat, so a change needs a look at each note.
+    fn swings_the_same(&self, before: &Self, new: &Layer, old: &Layer) -> bool {
+        let same = |event: &Event| {
+            let (new, old) = (self.times(new, event), before.times(old, event));
+            (new.0 - old.0).abs() < EPSILON && (new.1 - old.1).abs() < EPSILON
+        };
+        self.swing(new) == before.swing(old)
+            || (0..new.pattern.period()).all(|bar| new.pattern.events(bar).iter().all(same))
+    }
+
+    /// Returns the swing of a layer and how many pairs of notes in a bar it moves, or `None` if it
+    /// has none.
+    fn swing(&self, layer: &Layer) -> Option<(f64, f64)> {
+        let swing = layer.swing.unwrap_or(self.swing);
+        let grid = layer.swing_grid.unwrap_or(self.swing_grid);
+        (swing != STRAIGHT).then(|| (swing, f64::from(self.beats * (grid / 8))))
+    }
+
+    /// Returns when a note of a layer starts and how long it lasts, in bars, once it swings.
+    ///
+    /// Swing stretches the first half of each pair and squeezes the second, with everything in them.
+    /// So notes stay in order, those that follow each other still do, and the beat never moves.
+    pub fn times(&self, layer: &Layer, event: &Event) -> (f64, f64) {
+        let Some((swing, pairs)) = self.swing(layer) else {
+            return (event.start, event.length);
+        };
+        let swung = |time: f64| {
+            let pair = (time * pairs).floor();
+            let into = time * pairs - pair;
+            let into = if into < 0.5 {
+                into * 2.0 * swing
+            } else {
+                1.0 - (1.0 - into) * 2.0 * (1.0 - swing)
+            };
+            (pair + into) / pairs
+        };
+        let start = swung(event.start);
+        (start, swung(event.start + event.length) - start)
     }
 
     /// Returns the length of a bar in seconds.
@@ -296,7 +372,8 @@ impl Arrangement {
     /// Returns the notes that start in a bar, counted from 0.
     ///
     /// A note keeps the chord and the accent it starts on. In the layers named in `restart`, notes
-    /// held from an earlier bar start again.
+    /// held from an earlier bar start again. Swing comes last, so it moves no note to another chord
+    /// or accent.
     pub fn notes(&self, bar: u64, restart: &[String]) -> Vec<Note<'_>> {
         let chords = self.chords.events(bar - self.chords_since);
         let mut notes: Vec<Note> = Vec::new();
@@ -315,15 +392,15 @@ impl Arrangement {
                 let chord = chord.expect("chords have no rests").step;
                 let pitch = self.pitch(layer, event.step, chord);
                 let accent = accents.iter().find(|accent| accent.sounds_at(event.start));
-                let together =
-                    |note: &&mut Note| (note.start, note.length) == (event.start, event.length);
+                let (start, length) = self.times(layer, &event);
+                let together = |note: &&mut Note| (note.start, note.length) == (start, length);
                 match notes[first..].iter_mut().find(together) {
                     Some(note) => note.pitches.push(pitch),
                     None => notes.push(Note {
                         name,
                         layer,
-                        start: event.start,
-                        length: event.length,
+                        start,
+                        length,
                         accent: accent.expect("accents have no rests").step,
                         pitches: vec![pitch],
                     }),
@@ -441,6 +518,7 @@ impl Layer {
         if !(0.0..=1.0).contains(&self.level) {
             return Err("level must be between 0.0 and 1.0".into());
         }
+        check_swing(self.swing.unwrap_or(STRAIGHT), self.swing_grid.unwrap_or(8))?;
         if !self.accents.is_single() {
             return Err("accents can't use ~ or , ; use 0 for a silent note".into());
         }
@@ -671,6 +749,62 @@ pub mod tests {
         assert_eq!(at(&pattern, 4), (262.0, 0.3));
     }
 
+    /// Returns the starts and lengths of the notes in a bar, in twelfths of a beat of four.
+    fn times(arrangement: &Arrangement, bar: u64) -> Vec<(f64, f64)> {
+        let twelfths = |time: f64| (time * 48.0 * 1e6).round() / 1e6;
+        let notes = arrangement.notes(bar, &[]);
+        notes
+            .iter()
+            .map(|note| (twelfths(note.start), twelfths(note.length)))
+            .collect()
+    }
+
+    /// Swing moves what is between the beats, or between the eighths with the finer grid, and the
+    /// notes still follow each other. A layer can have its own.
+    #[test]
+    fn swing_moves_the_offbeats() {
+        let eighths = "pattern = \"1 1 ~ 1 1 _ ~ ~\"";
+        let read = |top: &str, layer: &str| times(&one_layer(top, layer).unwrap(), 0);
+        let straight = [(0.0, 6.0), (6.0, 6.0), (18.0, 6.0), (24.0, 12.0)];
+        let swung = [(0.0, 9.0), (9.0, 3.0), (21.0, 3.0), (24.0, 12.0)];
+        assert_eq!(read("", eighths), straight);
+        assert_eq!(read("swing = 0.75", eighths), swung);
+        assert_eq!(read("swing = 0.75\nswing-grid = 16", eighths), straight);
+        assert_eq!(read("", &format!("{eighths}\nswing = 0.75")), swung);
+        assert_eq!(
+            read("swing = 0.75", &format!("{eighths}\nswing = 0.5")),
+            straight
+        );
+        let sixteenths = "pattern = \"[1 1 1 1] ~ ~ ~\"\nswing-grid = 16";
+        let swung = [(0.0, 4.5), (4.5, 1.5), (6.0, 4.5), (10.5, 1.5)];
+        assert_eq!(read("swing = 0.75", sixteenths), swung);
+    }
+
+    /// A swung note keeps the chord and the accent it was written on, and a chord stays together.
+    #[test]
+    fn swing_keeps_chords_and_accents() {
+        let layer = "pattern = \"~ [1,3] ~ 1 ~ 1 ~ 1\"\naccents = \"1 1 1 0.5 1 1 1 1\"";
+        let top = "swing = 0.75\nchords = \"[1 6 6 6 6 6 6 6] 1 1 1\"";
+        let swung = one_layer(top, layer).unwrap();
+        let straight = one_layer(&top.replace("0.75", "0.5"), layer).unwrap();
+        assert_eq!(pitches(&swung, 0), pitches(&straight, 0));
+        let accents: Vec<_> = swung.notes(0, &[]).iter().map(|note| note.accent).collect();
+        assert_eq!(accents, [1.0, 0.5, 1.0, 1.0]);
+    }
+
+    /// New swing changes only the layers whose notes it moves, so a pad on the beat rings on.
+    #[test]
+    fn swing_leaves_the_beat_alone() {
+        let read =
+            |top: &str, pattern: &str| one_layer(top, &format!("pattern = \"{pattern}\"")).unwrap();
+        let same =
+            |pattern: &str| read("swing = 0.6", pattern).plays_the_same(&read("", pattern), "a");
+        assert!(same("<[1,3,5] _>") && same("1 ~ 1 1"));
+        assert!(!same("1 1 1 1 1 1 1 1") && !same("<1 1 [1 1 1]>"));
+        let finer = read("swing-grid = 16", "1 1 1 1 1 1 1 1");
+        assert!(finer.plays_the_same(&read("", "1 1 1 1 1 1 1 1"), "a"));
+    }
+
     /// A muted layer keeps its notes, so it can come back in the middle of one.
     #[test]
     fn mute_silences_a_layer() {
@@ -691,6 +825,10 @@ pub mod tests {
             "chords = \"1 ~\"",
             "tuning = \"odd\"",
             "nonsense = 1",
+            "swing = 0.4",
+            "swing = 0.8",
+            "swing = nan",
+            "swing-grid = 4",
         ] {
             assert!(one_layer(top, fine).is_err(), "{top}");
         }
@@ -700,6 +838,8 @@ pub mod tests {
             "pattern = \"1\"\noctave = 10",
             "pattern = \"1\"\nlevel = 1.1",
             "pattern = \"1\"\naccents = \"2\"",
+            "pattern = \"1\"\nswing = 1",
+            "pattern = \"1\"\nswing-grid = 12",
             "pattern = \"1\"\naccents = \"1 ~\"",
             "pattern = \"1\"\naccents = \"[1,0.5]\"",
             "pattern = \"1\"\npitch = 60",

@@ -100,7 +100,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `arrangement`, `engine`
 - **Prevents:** separate models for background and loops
-- **Rule:** A layer is a name, a sound, a pattern, an octave, a level, accents, a mute switch and what it follows: `chords` (default), `key`, or `none`. It holds its own copy of the sound's settings; the sound's name only picks the starting point, and an edit may change single settings. A sound's file is read when an edit sets the sound, not again later. Ambient background is a layer with a long pattern and slow sound. Percussion is a layer that follows `none`: it has a pitch in Hz that every step plays, whatever the key. It exists only once asked for.
+- **Rule:** A layer is a name, a sound, a pattern, an octave, a level, accents, a mute switch, a swing if it differs from that of the arrangement, and what it follows: `chords` (default), `key`, or `none`. It holds its own copy of the sound's settings; the sound's name only picks the starting point, and an edit may change single settings. A sound's file is read when an edit sets the sound, not again later. Ambient background is a layer with a long pattern and slow sound. Percussion is a layer that follows `none`: it has a pitch in Hz that every step plays, whatever the key. It exists only once asked for.
 
 ### AD-8 — Notes are scale steps
 
@@ -112,7 +112,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `notation`, chord sequences, layers, saved grooves
 - **Prevents:** competing notations, and symbols that mislead an LLM that knows Tidal
-- **Rule:** One pattern spans one bar, split evenly by spaces. `~` rests; `_` holds the step or group before it, and inside `< >` holds it for another bar; `[ ]` groups; `,` inside `[ ]` plays together; `< >` takes the next entry each bar. Each means what it means in Tidal, except that `< >` starts at its first entry (AD-10). Steps from 1, `b` and `#` are tmbr's own (AD-8). Anything else is an error. Accents use the same parser with numbers from 0 to 1 in place of steps, without `~` and `,`: each note's loudness is the level times the accent it starts on. They stay apart from the pattern, so that a client can change either alone. Chord sequences use the same parser without `~`, `,`, `b` and `#`, and may start with several chords.
+- **Rule:** One pattern spans one bar, split evenly by spaces. `~` rests; `_` holds the step or group before it, and inside `< >` holds it for another bar; `[ ]` groups; `,` inside `[ ]` plays together; `< >` takes the next entry each bar. Each means what it means in Tidal, except that `< >` starts at its first entry (AD-10). Steps from 1, `b` and `#` are tmbr's own (AD-8). Anything else is an error. Accents use the same parser with numbers from 0 to 1 in place of steps, without `~` and `,`: each note's loudness is the level times the accent it starts on. They stay apart from the pattern, so that a client can change either alone. Swing is a setting too, not a symbol: `arrangement` applies it to the finished events, after each has its chord and accent, and the beat never moves. Chord sequences use the same parser without `~`, `,`, `b` and `#`, and may start with several chords.
 
 ### AD-10 — Where a loop starts
 
@@ -124,7 +124,7 @@ An arrow means "calls or uses"; there are no other dependencies between modules.
 
 - **Binds:** `engine`
 - **Prevents:** clashing leftovers, and cuts in layers nobody changed
-- **Rule:** When an edit or undo changes key, chords, tuning, sound, pattern, pitch or octave, or the length of a bar, or removes a layer, notes of the affected layers fade at the bar line, and a note the pattern still holds there starts again with the new values. All other notes ring on, also when the sequence moves to its next chord: a note keeps the chord it started on, and its accent.
+- **Rule:** When an edit or undo changes key, chords, tuning, sound, pattern, pitch or octave, or the length of a bar, or moves notes by a new swing, or removes a layer, notes of the affected layers fade at the bar line, and a note the pattern still holds there starts again with the new values. All other notes ring on, also when the sequence moves to its next chord: a note keeps the chord it started on, and its accent.
 
 ### AD-12 — The audio thread never waits
 
@@ -217,6 +217,6 @@ Build order; each step works by itself:
 | Speech to text and hold-to-talk | Outside `tmbr`; the tool that types speech to the LLM must provide the hold key. Choose it before the first voice demo |
 | Music that evolves by itself | The user wants only requested changes |
 | Chord types outside the key, such as a major fifth in minor | Chord sequences stay in the key; layers can write `#` or `b` |
-| Swing, more Tidal symbols | Additions to `notation` that change no rule above |
+| More Tidal symbols | Additions to `notation` that change no rule above |
 | Windows | Not needed; only the socket would change |
 | A terminal library | `stty` and two escape codes are enough for the window so far |

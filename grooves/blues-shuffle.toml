@@ -1,0 +1,42 @@
+# A twelve-bar shuffle in A with swing and accents, to play along with on a guitar.
+tempo = 112
+key = "A major"
+chords = "<1 1 1 1 4 4 1 1 5 4 1 5>"
+swing = 0.66
+
+[layers.bass]
+sound = "round-bass"
+pattern = "1 1 3 3 5 5 6 5"
+accents = "1 0.5 0.8 0.5 1 0.5 0.8 0.5"
+octave = 1
+level = 0.4
+
+[layers.guitar]
+sound = "pluck"
+pattern = "~ [1,3,5] ~ [1,3,5] ~ [1,3,5] ~ [1,3,5]"
+accents = "0.5 1 0.5 1"
+octave = 3
+level = 0.2
+
+[layers.kick]
+sound = "kick"
+pattern = "1 ~ ~ ~ 1 ~ ~ 1"
+accents = "1 1 1 1 1 1 1 0.4"
+follow = "none"
+pitch = 55
+level = 0.45
+
+[layers.snare]
+sound = "snare"
+pattern = "~ 1 ~ 1"
+follow = "none"
+pitch = 180
+level = 0.3
+
+[layers.hi-hat]
+sound = "hi-hat"
+pattern = "1 1 1 1 1 1 1 1"
+accents = "1 0.3 0.6 0.3"
+follow = "none"
+pitch = 1000
+level = 0.2

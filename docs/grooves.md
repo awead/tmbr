@@ -7,6 +7,7 @@ A groove is a TOML file with a tempo, a key, a chord sequence and any number of 
     tmbr groove grooves/slow-bells.toml             # slower, with an upright-style bass, bells and drum fills
     tmbr groove grooves/bright-bells.toml           # bright bells, a plucked arpeggio, bass and hi-hats
     tmbr groove grooves/acid-line.toml              # an overdriven bass line, a wide pad and a kick
+    tmbr groove grooves/blues-shuffle.toml          # a twelve-bar blues with swing and accents
     tmbr groove grooves/slow-beat.toml              # only the drums
     tmbr groove grooves/simple-beat.toml            # the built-in kick, snare and hi-hat
     tmbr groove grooves/night-drive.toml -v 0.3     # quieter
@@ -63,6 +64,8 @@ Only `tempo`, `key` and one layer with a `pattern` are required.
 | `beats` | 4 | Beats in a bar: 3 for a waltz, 6 for 6/8 |
 | `key` | | A note from `A` to `G`, with `#` or `b` if needed, and a mode: major, minor, dorian, phrygian, lydian, mixolydian or locrian |
 | `chords` | `"1"` | The chord sequence: a [pattern](#patterns) of steps, without `~`, `,`, `b` or `#` |
+| `swing` | 0.5 | How much of each pair of notes the first one gets, 0.5 to 0.75; 0.5 is none. See [Swing](#swing) |
+| `swing-grid` | 8 | Which notes swing: 8 for eighths, 16 for sixteenths |
 | `strict` | false | Refuses `b` and `#` in the layers, so every note is in the key. A layer with `follow = "none"` can have any `pitch` |
 | `tuning` | `"equal"` | `"equal"` matches guitars and pianos. `"pure"` tunes each note as a simple ratio to the first note of the key: chords on step 1 are smooth, but some others, such as the one on step 2 of a major key, are rough |
 | `reference` | 440 | The A to tune to. Use it if your instrument isn't at 440 Hz |
@@ -80,6 +83,7 @@ Each layer is a table named `[layers.name]`. Names use lowercase letters, digits
 | `level` | 0.3 | Loudness, 0 to 1. A chord is as loud as a single note |
 | `accents` | `"1"` | How loud each note is, as a share of `level`. See [Accents](#accents) |
 | `mute` | false | Silences the layer |
+| `swing`, `swing-grid` | those of the groove | [Swing](#swing) for this layer only |
 | `follow` | `"chords"` | What steps count from: `"chords"`, `"key"` to stay put when the chord changes, or `"none"` to play `pitch` for every step |
 | `pitch` | | Hz, only with `follow = "none"` |
 
@@ -126,6 +130,28 @@ For a gentler feel, bring the numbers closer together, such as `1 0.4 0.7 0.4`.
 - Accents only make notes quieter than `level`, so raise it if the layer gets too quiet. To give a number to one note of a chord only, put that note in a layer of its own.
 - They change the loudness, not the tone. A real drum also sounds brighter when it is hit harder.
 - Use clear differences, such as 1 and 0.5: 0.9 is less than 1 dB quieter than 1. Avoid 0 for many notes: silent notes still count towards the [limits](#limits), so use `~` in the pattern instead.
+
+## Swing
+
+Swing makes the notes between the beats come late, so that pairs of notes go long, short, long, short. Set it for the whole groove, above the layers, and in any layer that should differ:
+
+    swing = 0.66
+
+    [layers.bass]
+    swing = 0.5       # this layer stays straight
+
+| `swing` | Feel |
+|---|---|
+| 0.5 | Straight |
+| 0.55 to 0.6 | Relaxed |
+| 0.67 | Shuffle: the first note is twice as long as the second, as in triplets |
+| 0.75 | The first note is three times as long: stiff, like a march |
+
+- `swing-grid = 8` swings eighth notes, two in each beat, and suits blues and jazz. With 16, sixteenths swing, four in each beat, and the eighths stay in place, which suits funk and hip-hop. Both count a beat as a quarter note.
+- A layer that only plays on the beat, such as a snare on 2 and 4, sounds the same with any swing. Write notes between the beats to hear it, such as `1 1 1 1 1 1 1 1`.
+- Everything between the beats moves, not only the note in the middle, and notes that follow each other still do. So avoid swing in a layer with triplets, such as `[1 1 1] 1 1 1`: they come out uneven. Give that layer `swing = 0.5`.
+- In 6/8 with `beats = 6`, `swing-grid = 8` would split each eighth note, so it does nothing to a pattern of eighths. The meter swings by itself.
+- A note keeps the chord and the accent it was written on, even if it now starts later.
 
 ## Sounds
 
